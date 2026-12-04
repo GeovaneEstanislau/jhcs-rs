@@ -1,0 +1,14 @@
+{
+  "os": "windows",
+  "arch": "x86_64",
+  "package_version": "0.1.0",
+  "foreground_elements": 16384,
+  "background_elements": 1048576,
+  "background_max_chunk_elements": 16384,
+  "samples_per_state": 1000,
+  "background_batches": 3,
+  "clock": "std::time::Instant",
+  "unit": "ns",
+  "interactive_alone": {"p50": 2300, "p95": 2300, "p99": 8800},
+  "interactive_with_background": {"p50": 2800, "p95": 2900, "p99": 9400}
+}

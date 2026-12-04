@@ -58,6 +58,10 @@ impl OperationMetrics {
                 / self.execution_count
         }
     }
+
+    pub fn avg_total_ns(&self) -> u64 {
+        self.avg_exec_ns().saturating_add(self.total_overhead_ns())
+    }
 }
 
 /// Registry of historical telemetry per backend and operation type.

@@ -13,7 +13,7 @@ use jhcs_core::error::ComputeError;
 use jhcs_core::graph::ComputeGraph;
 use jhcs_core::task::{ComputeResult, ComputeTask, TaskId};
 use crate::metrics::MetricsRegistry;
-use crate::policy::DispatchPolicy;
+use crate::policy::{DispatchPolicy, WorkloadClass, WorkloadLatencyEstimates};
 
 /// Central broker managing task queues, DAG scheduling, and backend dispatch.
 pub struct ComputeBroker {
@@ -80,6 +80,25 @@ impl ComputeBroker {
             self.simd_backend.has_sse() || self.simd_backend.has_avx(),
             self.has_gpu,
             &self.metrics,
+        )
+    }
+
+    /// Selects a backend using workload intent and calibrated end-to-end estimates.
+    pub fn select_backend_for_workload(
+        &self,
+        task: &ComputeTask,
+        problem_elements: usize,
+        class: WorkloadClass,
+        estimates: WorkloadLatencyEstimates,
+    ) -> BackendKind {
+        self.policy.select_backend_for_workload(
+            task,
+            problem_elements,
+            self.simd_backend.has_sse() || self.simd_backend.has_avx(),
+            self.has_gpu,
+            &self.metrics,
+            class,
+            estimates,
         )
     }
 
@@ -166,6 +185,139 @@ impl ComputeBroker {
         );
 
         result
+    }
+
+    /// Executes foreground vector-add without batching, or background work in
+    /// bounded chunks and calls `yield_between_chunks` between them.
+    pub fn execute_vector_add_for_workload<F>(
+        &mut self,
+        task: &ComputeTask,
+        a: &[f32],
+        b: &[f32],
+        c: &mut [f32],
+        class: WorkloadClass,
+        estimates: WorkloadLatencyEstimates,
+        max_chunk_elements: usize,
+        mut yield_between_chunks: F,
+    ) -> ComputeResult
+    where
+        F: FnMut(),
+    {
+        if a.len() != b.len() || a.len() != c.len() {
+            return ComputeResult::failure(
+                task.id,
+                BackendKind::CpuScalar,
+                ComputeError::DimensionMismatch {
+                    expected: (a.len(), 1),
+                    actual: (
+                        if a.len() != b.len() {
+                            b.len()
+                        } else {
+                            c.len()
+                        },
+                        1,
+                    ),
+                },
+            );
+        }
+
+        if class == WorkloadClass::BackgroundBatch && max_chunk_elements == 0 {
+            return ComputeResult::failure(
+                task.id,
+                BackendKind::CpuScalar,
+                ComputeError::InvalidBufferDescriptor,
+            );
+        }
+
+        let chosen = self.select_backend_for_workload(task, a.len(), class, estimates);
+        let chunk_size = match class {
+            WorkloadClass::InteractiveForeground => a.len().max(1),
+            WorkloadClass::BackgroundBatch => {
+                const TARGET_SLICE_BUDGET_NS: u64 = 2_000_000;
+                let calibrated_total_ns = estimates.for_backend(chosen).unwrap_or(0);
+                if calibrated_total_ns == 0 || a.is_empty() {
+                    max_chunk_elements
+                } else {
+                    ((TARGET_SLICE_BUDGET_NS as u128 * a.len() as u128
+                        / calibrated_total_ns as u128)
+                        .max(1) as usize)
+                        .min(max_chunk_elements)
+                }
+            }
+        };
+        let mut aggregate = ComputeResult::success(task.id, chosen, 0);
+        let mut offset = 0;
+
+        while offset < a.len() {
+            let end = offset.saturating_add(chunk_size).min(a.len());
+            let chunk_result = match chosen {
+                BackendKind::CpuSimd => {
+                    let result = self.simd_backend.execute_vector_add(
+                        task.id,
+                        &a[offset..end],
+                        &b[offset..end],
+                        &mut c[offset..end],
+                    );
+                    if result.status != jhcs_core::task::TaskStatus::Completed
+                        && task.requirements.allow_fallback
+                    {
+                        self.cpu_backend.execute_vector_add(
+                            task.id,
+                            &a[offset..end],
+                            &b[offset..end],
+                            &mut c[offset..end],
+                        )
+                    } else {
+                        result
+                    }
+                }
+                BackendKind::CpuScalar
+                | BackendKind::GpuCompute
+                | BackendKind::AcceleratorDedicated => self.cpu_backend.execute_vector_add(
+                    task.id,
+                    &a[offset..end],
+                    &b[offset..end],
+                    &mut c[offset..end],
+                ),
+            };
+
+            if chunk_result.status != jhcs_core::task::TaskStatus::Completed {
+                return chunk_result;
+            }
+
+            aggregate.executed_by = chunk_result.executed_by;
+            aggregate.prep_duration_ns = aggregate
+                .prep_duration_ns
+                .saturating_add(chunk_result.prep_duration_ns);
+            aggregate.transfer_duration_ns = aggregate
+                .transfer_duration_ns
+                .saturating_add(chunk_result.transfer_duration_ns);
+            aggregate.exec_duration_ns = aggregate
+                .exec_duration_ns
+                .saturating_add(chunk_result.exec_duration_ns);
+            aggregate.sync_duration_ns = aggregate
+                .sync_duration_ns
+                .saturating_add(chunk_result.sync_duration_ns);
+            aggregate.total_duration_ns = aggregate
+                .total_duration_ns
+                .saturating_add(chunk_result.total_duration_ns);
+            self.metrics.record(
+                chunk_result.executed_by,
+                task.operation.0,
+                chunk_result.prep_duration_ns,
+                chunk_result.transfer_duration_ns,
+                chunk_result.exec_duration_ns,
+                chunk_result.sync_duration_ns,
+            );
+
+            offset = end;
+            if class == WorkloadClass::BackgroundBatch && offset < a.len() {
+                yield_between_chunks();
+            }
+        }
+
+        aggregate.strategy_used = Some(alloc::format!("{:?}/{:?}", self.policy, class));
+        aggregate
     }
 
     /// Dispatches a 2D convolution task with automatic fallback.

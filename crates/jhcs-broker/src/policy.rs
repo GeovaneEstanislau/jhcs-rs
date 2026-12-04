@@ -7,6 +7,32 @@ use jhcs_core::capabilities::{BackendKind, ParallelismClass};
 use jhcs_core::task::{ComputeBackend, ComputeTask};
 use crate::metrics::MetricsRegistry;
 
+/// Scheduling intent for foreground latency or cooperative background work.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum WorkloadClass {
+    InteractiveForeground,
+    BackgroundBatch,
+}
+
+/// Calibrated end-to-end latency estimates for a specific operation and input size.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct WorkloadLatencyEstimates {
+    pub cpu_scalar_total_ns: Option<u64>,
+    pub cpu_simd_total_ns: Option<u64>,
+    pub gpu_total_ns: Option<u64>,
+}
+
+impl WorkloadLatencyEstimates {
+    pub(crate) fn for_backend(self, backend: BackendKind) -> Option<u64> {
+        match backend {
+            BackendKind::CpuScalar => self.cpu_scalar_total_ns,
+            BackendKind::CpuSimd => self.cpu_simd_total_ns,
+            BackendKind::GpuCompute => self.gpu_total_ns,
+            BackendKind::AcceleratorDedicated => None,
+        }
+    }
+}
+
 /// Policy strategy used by the broker to assign tasks to backends.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum DispatchPolicy {
@@ -164,5 +190,66 @@ impl DispatchPolicy {
                 }
             }
         }
+    }
+
+    /// Selects the lowest predicted total-latency backend for foreground work.
+    ///
+    /// Estimates must represent end-to-end latency, including transfers and dispatch.
+    /// If any available candidate lacks a calibrated estimate, the regular policy is used.
+    pub fn select_backend_for_workload(
+        &self,
+        task: &ComputeTask,
+        problem_elements: usize,
+        has_simd: bool,
+        has_gpu: bool,
+        metrics: &MetricsRegistry,
+        class: WorkloadClass,
+        estimates: WorkloadLatencyEstimates,
+    ) -> BackendKind {
+        if class == WorkloadClass::BackgroundBatch {
+            return self.select_backend(task, problem_elements, has_simd, has_gpu, metrics);
+        }
+
+        match self {
+            Self::CpuOnly => return BackendKind::CpuScalar,
+            Self::ForceBackend(kind) => return *kind,
+            _ => {}
+        }
+
+        match task.preferred_backend {
+            ComputeBackend::Cpu => return BackendKind::CpuScalar,
+            ComputeBackend::Simd if has_simd => return BackendKind::CpuSimd,
+            ComputeBackend::Gpu if has_gpu => return BackendKind::GpuCompute,
+            _ => {}
+        }
+
+        let gpu_supports_operation = has_gpu && task.operation.0 == "matmul";
+        let candidates = [
+            (BackendKind::CpuScalar, true),
+            (BackendKind::CpuSimd, has_simd),
+            (BackendKind::GpuCompute, gpu_supports_operation),
+        ];
+        let mut best: Option<(BackendKind, u64)> = None;
+
+        for (backend, available) in candidates {
+            if !available {
+                continue;
+            }
+
+            let measured = metrics
+                .get(backend, task.operation.0)
+                .map(|stats| stats.avg_total_ns());
+            let Some(total_ns) = estimates.for_backend(backend).or(measured) else {
+                return self.select_backend(task, problem_elements, has_simd, has_gpu, metrics);
+            };
+
+            if best.map_or(true, |(_, best_ns)| total_ns < best_ns) {
+                best = Some((backend, total_ns));
+            }
+        }
+
+        best.map(|(backend, _)| backend).unwrap_or_else(|| {
+            self.select_backend(task, problem_elements, has_simd, has_gpu, metrics)
+        })
     }
 }

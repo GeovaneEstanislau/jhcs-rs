@@ -12,7 +12,11 @@ pub mod matmul;
 pub mod ops;
 
 pub use matmul::{matmul_f32_simd, vector_add_f32_simd};
-pub use ops::{alpha_blend_rgba_batch_simd, box_blur_rgba_simd, conv2d_f32, conv2d_f32_scalar, reduce_sum_f32, reduce_sum_f32_scalar, scale_image_rgba_simd};
+pub use ops::{
+    alpha_blend_rgba_batch_simd, box_blur_rgba_simd, conv2d_f32, conv2d_f32_scalar, layer_norm_f32,
+    layer_norm_f32_scalar, reduce_sum_f32, reduce_sum_f32_scalar, rgba_blend_over_u8,
+    rgba_blend_over_u8_scalar, scale_image_rgba_simd,
+};
 
 use alloc::string::ToString;
 use jhcs_core::capabilities::{
@@ -36,8 +40,11 @@ impl SimdBackend {
             is_x86_feature_detected!("sse2"),
         );
 
-        #[cfg(not(all(target_arch = "x86_64", feature = "std")))]
-        let (has_avx, has_sse) = (false, true);
+        #[cfg(all(target_arch = "x86_64", not(feature = "std")))]
+        let (has_avx, has_sse) = (ops::detect_avx2_fma().0, true);
+
+        #[cfg(not(target_arch = "x86_64"))]
+        let (has_avx, has_sse) = (false, false);
 
         let max_parallelism = if has_avx {
             ParallelismClass::Vectorized256
@@ -180,6 +187,12 @@ impl Default for SimdBackend {
 mod tests {
     use super::*;
     use jhcs_backend_cpu::CpuBackend;
+
+    #[repr(align(64))]
+    struct AlignedF32([f32; 64]);
+
+    #[repr(align(64))]
+    struct AlignedBytes([u8; 64]);
 
     fn verify_matmul_parity(m: usize, k: usize, n: usize) {
         let mut a = alloc::vec![0.0f32; m * k];
@@ -340,5 +353,101 @@ mod tests {
                 );
             }
         }
+    }
+
+    #[test]
+    fn test_layer_norm_f32_parity_and_alignment() {
+        let mut input = AlignedF32([0.0; 64]);
+        let mut scalar = AlignedF32([0.0; 64]);
+        let mut simd = AlignedF32([0.0; 64]);
+        for (index, value) in input.0.iter_mut().enumerate() {
+            *value = ((index * 17 + 3) % 101) as f32 * 0.125 - 4.0;
+        }
+        assert_eq!((&input.0 as *const f32 as usize) % 64, 0);
+
+        layer_norm_f32_scalar(&input.0, &mut scalar.0, 16, 1e-5).unwrap();
+        layer_norm_f32(&input.0, &mut simd.0, 16, 1e-5).unwrap();
+
+        for (index, (expected, actual)) in scalar.0.iter().zip(simd.0.iter()).enumerate() {
+            let difference = (expected - actual).abs();
+            let tolerance = 2e-5 + 2e-5 * expected.abs();
+            assert!(
+                difference <= tolerance,
+                "layer_norm mismatch at {index}: scalar={expected}, optimized={actual}, diff={difference}, tolerance={tolerance}"
+            );
+        }
+        for row in 0..4 {
+            let values = &input.0[row * 16..(row + 1) * 16];
+            let mean = values.iter().sum::<f32>() / 16.0;
+            let variance = values
+                .iter()
+                .map(|value| (value - mean) * (value - mean))
+                .sum::<f32>()
+                / 16.0;
+            let inverse_stddev = 1.0 / (variance + 1e-5).sqrt();
+            for column in 0..16 {
+                let expected = (values[column] - mean) * inverse_stddev;
+                let actual = simd.0[row * 16 + column];
+                assert!(
+                    (expected - actual).abs() <= 2e-5 + 2e-5 * expected.abs(),
+                    "layer_norm reference mismatch at row={row}, column={column}"
+                );
+            }
+        }
+
+        assert!(layer_norm_f32(&input.0, &mut simd.0, 0, 1e-5).is_err());
+        assert!(layer_norm_f32(&input.0, &mut simd.0, 16, 0.0).is_err());
+    }
+
+    #[test]
+    fn test_rgba_blend_over_u8_parity_and_alignment() {
+        let mut destination = AlignedBytes([0; 64]);
+        let mut source = AlignedBytes([0; 64]);
+        let mut scalar = AlignedBytes([0; 64]);
+        let mut simd = AlignedBytes([0; 64]);
+
+        for pixel in 0..16 {
+            let offset = pixel * 4;
+            destination.0[offset..offset + 4].copy_from_slice(&[
+                (pixel * 11) as u8,
+                (pixel * 7) as u8,
+                (pixel * 3) as u8,
+                (pixel * 13) as u8,
+            ]);
+            source.0[offset..offset + 4].copy_from_slice(&[
+                (255 - pixel * 5) as u8,
+                (pixel * 17) as u8,
+                (pixel * 19) as u8,
+                if pixel == 0 {
+                    0
+                } else if pixel == 15 {
+                    255
+                } else {
+                    (pixel * 15) as u8
+                },
+            ]);
+        }
+        assert_eq!((&source.0 as *const u8 as usize) % 64, 0);
+
+        rgba_blend_over_u8_scalar(&destination.0, &source.0, &mut scalar.0).unwrap();
+        rgba_blend_over_u8(&destination.0, &source.0, &mut simd.0).unwrap();
+        assert_eq!(scalar.0, simd.0);
+
+        rgba_blend_over_u8_scalar(
+            &destination.0[..36],
+            &source.0[..36],
+            &mut scalar.0[..36],
+        )
+        .unwrap();
+        rgba_blend_over_u8(
+            &destination.0[..36],
+            &source.0[..36],
+            &mut simd.0[..36],
+        )
+        .unwrap();
+        assert_eq!(scalar.0[..36], simd.0[..36]);
+
+        let mut invalid_output = [0; 3];
+        assert!(rgba_blend_over_u8(&[0; 3], &[0; 3], &mut invalid_output).is_err());
     }
 }

@@ -12,6 +12,8 @@ use jhcs_core::capabilities::{ComputeRequirements, ParallelismClass};
 use jhcs_core::graph::ComputeGraph;
 use jhcs_core::task::{ComputeTask, OperationId, TaskId, OP_MATMUL, OP_VECTOR_ADD};
 
+mod contention;
+
 /// Bloco de memória alinhado a 64 bytes (cache line) sem dependências externas.
 #[repr(C, align(64))]
 #[derive(Clone, Copy)]
@@ -418,6 +420,14 @@ fn export_reports(
 }
 
 fn main() {
+    if std::env::args().nth(1).as_deref() == Some("benchmark-jrcb-compute") {
+        if let Err(error) = contention::run() {
+            eprintln!("[BENCH] contention benchmark failed: {error}");
+            std::process::exit(1);
+        }
+        return;
+    }
+
     let (has_avx2, has_fma) = detect_avx2_fma();
     let cpu = CpuBackend::new();
     let simd = SimdBackend::new();

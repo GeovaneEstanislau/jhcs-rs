@@ -5,6 +5,7 @@ extern crate alloc;
 
 #[cfg(target_arch = "x86_64")]
 use core::arch::x86_64::*;
+use jhcs_core::error::ComputeError;
 
 /// Detects AVX2 and FMA support at runtime dynamically across `std` and `no_std`.
 #[inline]
@@ -19,12 +20,17 @@ pub fn detect_avx2_fma() -> (bool, bool) {
     #[cfg(all(target_arch = "x86_64", not(feature = "std")))]
     {
         let res = core::arch::x86_64::__cpuid(1);
-        let has_fma = (res.ecx & (1 << 12)) != 0;
         let has_osxsave = (res.ecx & (1 << 27)) != 0;
         let has_avx = (res.ecx & (1 << 28)) != 0;
         if has_osxsave && has_avx {
+            // SAFETY: CPUID.1:ECX.OSXSAVE is set, so XGETBV is available.
+            let xcr0 = unsafe { core::arch::x86_64::_xgetbv(0) };
+            if xcr0 & 0x6 != 0x6 {
+                return (false, false);
+            }
             let res7 = core::arch::x86_64::__cpuid_count(7, 0);
             let has_avx2 = (res7.ebx & (1 << 5)) != 0;
+            let has_fma = (res.ecx & (1 << 12)) != 0;
             (has_avx2, has_fma)
         } else {
             (false, false)
@@ -66,6 +72,338 @@ pub fn reduce_sum_f32_scalar(input: &[f32]) -> f32 {
         sum += x;
     }
     sum
+}
+
+/// Normalizes each row to zero mean and unit variance (with `epsilon`).
+///
+/// The function accepts ordinary slices; 64-byte alignment is not required for
+/// correctness. Aligned inputs may improve cache behavior on supported hosts.
+pub fn layer_norm_f32(
+    input: &[f32],
+    output: &mut [f32],
+    row_length: usize,
+    epsilon: f32,
+) -> Result<(), ComputeError> {
+    validate_layer_norm(input, output, row_length, epsilon)?;
+
+    #[cfg(target_arch = "x86_64")]
+    {
+        let (has_avx2, has_fma) = detect_avx2_fma();
+        if has_avx2 && has_fma && row_length >= 8 {
+            // SAFETY: The CPU supports AVX2/FMA, and validated equal-length slices
+            // contain complete rows. The kernel uses unaligned loads within each row.
+            unsafe {
+                layer_norm_f32_avx2_fma(input, output, row_length, epsilon);
+            }
+            return Ok(());
+        }
+    }
+
+    layer_norm_f32_scalar(input, output, row_length, epsilon)
+}
+
+/// Scalar reference implementation for row-wise layer normalization.
+pub fn layer_norm_f32_scalar(
+    input: &[f32],
+    output: &mut [f32],
+    row_length: usize,
+    epsilon: f32,
+) -> Result<(), ComputeError> {
+    validate_layer_norm(input, output, row_length, epsilon)?;
+
+    for (input_row, output_row) in input
+        .chunks_exact(row_length)
+        .zip(output.chunks_exact_mut(row_length))
+    {
+        let mean = reduce_sum_f32_scalar(input_row) / row_length as f32;
+        let mut variance = 0.0_f32;
+        for &value in input_row {
+            let difference = value - mean;
+            variance += difference * difference;
+        }
+        let inverse_stddev = 1.0 / sqrt_f32(variance / row_length as f32 + epsilon);
+        for (value, normalized) in input_row.iter().zip(output_row.iter_mut()) {
+            *normalized = (*value - mean) * inverse_stddev;
+        }
+    }
+
+    Ok(())
+}
+
+fn validate_layer_norm(
+    input: &[f32],
+    output: &[f32],
+    row_length: usize,
+    epsilon: f32,
+) -> Result<(), ComputeError> {
+    if input.len() != output.len() {
+        return Err(ComputeError::DimensionMismatch {
+            expected: (input.len(), 1),
+            actual: (output.len(), 1),
+        });
+    }
+    if row_length == 0 || input.len() % row_length != 0 {
+        return Err(ComputeError::DimensionMismatch {
+            expected: (row_length, 1),
+            actual: (input.len(), 1),
+        });
+    }
+    if !epsilon.is_finite() || epsilon <= 0.0 {
+        return Err(ComputeError::InvalidBufferDescriptor);
+    }
+    Ok(())
+}
+
+fn sqrt_f32(value: f32) -> f32 {
+    if value == 0.0 {
+        return 0.0;
+    }
+
+    let mut estimate = f32::from_bits((value.to_bits() >> 1) + 0x1fc0_0000);
+    for _ in 0..6 {
+        estimate = 0.5 * (estimate + value / estimate);
+    }
+    estimate
+}
+
+/// # Safety
+/// Requires AVX2 and FMA support and validated slices containing whole rows.
+#[cfg(target_arch = "x86_64")]
+#[target_feature(enable = "avx2", enable = "fma")]
+unsafe fn layer_norm_f32_avx2_fma(
+    input: &[f32],
+    output: &mut [f32],
+    row_length: usize,
+    epsilon: f32,
+) {
+    for (input_row, output_row) in input
+        .chunks_exact(row_length)
+        .zip(output.chunks_exact_mut(row_length))
+    {
+        let mut sum = _mm256_setzero_ps();
+        let mut index = 0;
+        while index + 8 <= row_length {
+            sum = _mm256_add_ps(sum, _mm256_loadu_ps(input_row.as_ptr().add(index)));
+            index += 8;
+        }
+        let mut lanes = [0.0_f32; 8];
+        _mm256_storeu_ps(lanes.as_mut_ptr(), sum);
+        let mut sum_scalar = lanes.iter().copied().sum::<f32>();
+        while index < row_length {
+            sum_scalar += *input_row.get_unchecked(index);
+            index += 1;
+        }
+        let mean = sum_scalar / row_length as f32;
+
+        let mean_vector = _mm256_set1_ps(mean);
+        let mut squared_sum = _mm256_setzero_ps();
+        index = 0;
+        while index + 8 <= row_length {
+            let values = _mm256_loadu_ps(input_row.as_ptr().add(index));
+            let difference = _mm256_sub_ps(values, mean_vector);
+            squared_sum = _mm256_fmadd_ps(difference, difference, squared_sum);
+            index += 8;
+        }
+        _mm256_storeu_ps(lanes.as_mut_ptr(), squared_sum);
+        let mut variance_sum = lanes.iter().copied().sum::<f32>();
+        while index < row_length {
+            let difference = *input_row.get_unchecked(index) - mean;
+            variance_sum += difference * difference;
+            index += 1;
+        }
+        let inverse_stddev = 1.0 / sqrt_f32(variance_sum / row_length as f32 + epsilon);
+        let inverse_stddev_vector = _mm256_set1_ps(inverse_stddev);
+
+        index = 0;
+        while index + 8 <= row_length {
+            let values = _mm256_loadu_ps(input_row.as_ptr().add(index));
+            let normalized =
+                _mm256_mul_ps(_mm256_sub_ps(values, mean_vector), inverse_stddev_vector);
+            _mm256_storeu_ps(output_row.as_mut_ptr().add(index), normalized);
+            index += 8;
+        }
+        while index < row_length {
+            *output_row.get_unchecked_mut(index) =
+                (*input_row.get_unchecked(index) - mean) * inverse_stddev;
+            index += 1;
+        }
+    }
+}
+
+/// Performs straight-alpha Porter-Duff source-over compositing on RGBA byte slices.
+///
+/// Pixels use byte order `[R, G, B, A]`. Inputs and output must have equal lengths
+/// divisible by four. The SIMD path handles eight pixels at a time; all other
+/// lengths and architectures use the scalar implementation.
+pub fn rgba_blend_over_u8(
+    destination: &[u8],
+    source: &[u8],
+    output: &mut [u8],
+) -> Result<(), ComputeError> {
+    validate_rgba_lengths(destination, source, output)?;
+
+    #[cfg(target_arch = "x86_64")]
+    {
+        if detect_avx2_fma().0 && source.len() >= 8 * 4 {
+            // SAFETY: AVX2 support is detected, all buffers have equal lengths,
+            // and the kernel accesses complete groups of eight 4-byte pixels.
+            unsafe {
+                rgba_blend_over_u8_avx2(destination, source, output);
+            }
+            return Ok(());
+        }
+    }
+
+    blend_rgba_pixels_scalar(destination, source, output);
+    Ok(())
+}
+
+/// Scalar reference implementation for straight-alpha source-over compositing.
+pub fn rgba_blend_over_u8_scalar(
+    destination: &[u8],
+    source: &[u8],
+    output: &mut [u8],
+) -> Result<(), ComputeError> {
+    validate_rgba_lengths(destination, source, output)?;
+    blend_rgba_pixels_scalar(destination, source, output);
+    Ok(())
+}
+
+fn validate_rgba_lengths(
+    destination: &[u8],
+    source: &[u8],
+    output: &[u8],
+) -> Result<(), ComputeError> {
+    if destination.len() != source.len() || destination.len() != output.len() {
+        let actual_length = if destination.len() != source.len() {
+            source.len()
+        } else {
+            output.len()
+        };
+        return Err(ComputeError::DimensionMismatch {
+            expected: (destination.len(), 1),
+            actual: (actual_length, 1),
+        });
+    }
+    if destination.len() % 4 != 0 {
+        return Err(ComputeError::InvalidBufferDescriptor);
+    }
+    Ok(())
+}
+
+fn blend_rgba_pixels_scalar(destination: &[u8], source: &[u8], output: &mut [u8]) {
+    for (index, (destination_pixel, source_pixel)) in destination
+        .chunks_exact(4)
+        .zip(source.chunks_exact(4))
+        .enumerate()
+    {
+        blend_rgba_pixel(
+            destination_pixel,
+            source_pixel,
+            &mut output[index * 4..index * 4 + 4],
+        );
+    }
+}
+
+fn blend_rgba_pixel(destination: &[u8], source: &[u8], output: &mut [u8]) {
+    let source_alpha = source[3] as u32;
+    let destination_alpha = destination[3] as u32;
+    let inverse_source_alpha = 255 - source_alpha;
+    let alpha_numerator = source_alpha * 255 + destination_alpha * inverse_source_alpha;
+    output[3] = ((alpha_numerator + 128 + ((alpha_numerator + 128) >> 8)) >> 8) as u8;
+
+    if alpha_numerator == 0 {
+        output[..3].fill(0);
+        return;
+    }
+
+    for channel in 0..3 {
+        let numerator = source[channel] as u32 * source_alpha * 255
+            + destination[channel] as u32 * destination_alpha * inverse_source_alpha;
+        output[channel] = (numerator as f32 / alpha_numerator as f32 + 0.5) as u8;
+    }
+}
+
+/// # Safety
+/// Requires AVX2 support and equal-length RGBA buffers with lengths divisible by four.
+#[cfg(target_arch = "x86_64")]
+#[target_feature(enable = "avx2")]
+unsafe fn rgba_blend_over_u8_avx2(destination: &[u8], source: &[u8], output: &mut [u8]) {
+    let pixel_count = source.len() / 4;
+    let vector_pixels = pixel_count / 8 * 8;
+    let byte_mask = _mm256_set1_epi32(255);
+    let alpha_scale = _mm256_set1_epi32(255);
+    let half = _mm256_set1_ps(0.5);
+
+    for pixel in (0..vector_pixels).step_by(8) {
+        let byte_offset = pixel * 4;
+        // SAFETY: Each load and store covers eight complete pixels within the
+        // validated slices; unaligned AVX2 operations are used intentionally.
+        let src = _mm256_loadu_si256(source.as_ptr().add(byte_offset) as *const __m256i);
+        let dst = _mm256_loadu_si256(destination.as_ptr().add(byte_offset) as *const __m256i);
+        let source_alpha = _mm256_srli_epi32(src, 24);
+        let destination_alpha = _mm256_srli_epi32(dst, 24);
+        let inverse_source_alpha = _mm256_sub_epi32(alpha_scale, source_alpha);
+        let alpha_numerator = _mm256_add_epi32(
+            _mm256_mullo_epi32(source_alpha, alpha_scale),
+            _mm256_mullo_epi32(destination_alpha, inverse_source_alpha),
+        );
+        let alpha_rounding = _mm256_add_epi32(alpha_numerator, _mm256_set1_epi32(128));
+        let output_alpha = _mm256_srli_epi32(
+            _mm256_add_epi32(alpha_rounding, _mm256_srli_epi32(alpha_rounding, 8)),
+            8,
+        );
+
+        let denominator =
+            _mm256_cvtepi32_ps(_mm256_max_epi32(alpha_numerator, _mm256_set1_epi32(1)));
+        let mut channels = [_mm256_setzero_si256(); 3];
+        for (channel, shift) in [0, 8, 16].iter().enumerate() {
+            let shift_vector = _mm256_set1_epi32(*shift);
+            let source_channel = _mm256_and_si256(_mm256_srlv_epi32(src, shift_vector), byte_mask);
+            let destination_channel =
+                _mm256_and_si256(_mm256_srlv_epi32(dst, shift_vector), byte_mask);
+            let numerator = _mm256_add_epi32(
+                _mm256_mullo_epi32(
+                    _mm256_mullo_epi32(source_channel, source_alpha),
+                    alpha_scale,
+                ),
+                _mm256_mullo_epi32(
+                    _mm256_mullo_epi32(destination_channel, destination_alpha),
+                    inverse_source_alpha,
+                ),
+            );
+            let channel_value = _mm256_add_ps(
+                _mm256_div_ps(_mm256_cvtepi32_ps(numerator), denominator),
+                half,
+            );
+            channels[channel] = _mm256_and_si256(
+                _mm256_cvttps_epi32(_mm256_floor_ps(channel_value)),
+                byte_mask,
+            );
+        }
+
+        let blended = _mm256_or_si256(
+            channels[0],
+            _mm256_or_si256(
+                _mm256_slli_epi32(channels[1], 8),
+                _mm256_or_si256(
+                    _mm256_slli_epi32(channels[2], 16),
+                    _mm256_slli_epi32(output_alpha, 24),
+                ),
+            ),
+        );
+        _mm256_storeu_si256(
+            output.as_mut_ptr().add(byte_offset) as *mut __m256i,
+            blended,
+        );
+    }
+
+    let tail_offset = vector_pixels * 4;
+    blend_rgba_pixels_scalar(
+        &destination[tail_offset..],
+        &source[tail_offset..],
+        &mut output[tail_offset..],
+    );
 }
 
 /// # Safety
