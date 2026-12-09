@@ -61,7 +61,10 @@ mod tests {
             allow_fallback: true,
         });
 
-        assert_eq!(broker.select_backend(&task_simd, 1024), BackendKind::CpuSimd);
+        assert_eq!(
+            broker.select_backend(&task_simd, 1024),
+            BackendKind::CpuSimd
+        );
     }
 
     #[test]
@@ -121,9 +124,19 @@ mod tests {
         let broker = ComputeBroker::new();
         let mut graph = ComputeGraph::new();
 
-        let t1 = ComputeTask::new(TaskId::new(1), OP_MATMUL, BufferSet::new(), BufferSet::new());
-        let t2 = ComputeTask::new(TaskId::new(2), OP_MATMUL, BufferSet::new(), BufferSet::new())
-            .with_dependency(TaskId::new(1));
+        let t1 = ComputeTask::new(
+            TaskId::new(1),
+            OP_MATMUL,
+            BufferSet::new(),
+            BufferSet::new(),
+        );
+        let t2 = ComputeTask::new(
+            TaskId::new(2),
+            OP_MATMUL,
+            BufferSet::new(),
+            BufferSet::new(),
+        )
+        .with_dependency(TaskId::new(1));
 
         graph.add_task(t1).unwrap();
         graph.add_task(t2).unwrap();

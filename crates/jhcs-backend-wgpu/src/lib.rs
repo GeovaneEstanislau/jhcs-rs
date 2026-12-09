@@ -205,23 +205,29 @@ impl WgpuBackend {
 
         // 1. T_upload: Staging / GPU buffer creation & memory transfer
         let t0 = Instant::now();
-        let uniform_buf = self.device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
-            label: Some("Uniform Buffer"),
-            contents: bytemuck::bytes_of(&uniforms),
-            usage: wgpu::BufferUsages::UNIFORM,
-        });
+        let uniform_buf = self
+            .device
+            .create_buffer_init(&wgpu::util::BufferInitDescriptor {
+                label: Some("Uniform Buffer"),
+                contents: bytemuck::bytes_of(&uniforms),
+                usage: wgpu::BufferUsages::UNIFORM,
+            });
 
-        let buf_a = self.device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
-            label: Some("Matrix A Buffer"),
-            contents: bytemuck::cast_slice(a),
-            usage: wgpu::BufferUsages::STORAGE,
-        });
+        let buf_a = self
+            .device
+            .create_buffer_init(&wgpu::util::BufferInitDescriptor {
+                label: Some("Matrix A Buffer"),
+                contents: bytemuck::cast_slice(a),
+                usage: wgpu::BufferUsages::STORAGE,
+            });
 
-        let buf_b = self.device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
-            label: Some("Matrix B Buffer"),
-            contents: bytemuck::cast_slice(b),
-            usage: wgpu::BufferUsages::STORAGE,
-        });
+        let buf_b = self
+            .device
+            .create_buffer_init(&wgpu::util::BufferInitDescriptor {
+                label: Some("Matrix B Buffer"),
+                contents: bytemuck::cast_slice(b),
+                usage: wgpu::BufferUsages::STORAGE,
+            });
 
         let c_byte_len = (c.len() * core::mem::size_of::<f32>()) as u64;
         let buf_c = self.device.create_buffer(&wgpu::BufferDescriptor {
@@ -264,9 +270,11 @@ impl WgpuBackend {
 
         // 2. T_dispatch: Command encoder dispatch & queue submission
         let t1 = Instant::now();
-        let mut encoder = self.device.create_command_encoder(&wgpu::CommandEncoderDescriptor {
-            label: Some("MatMul Encoder"),
-        });
+        let mut encoder = self
+            .device
+            .create_command_encoder(&wgpu::CommandEncoderDescriptor {
+                label: Some("MatMul Encoder"),
+            });
 
         {
             let mut compute_pass = encoder.begin_compute_pass(&wgpu::ComputePassDescriptor {
@@ -292,8 +300,11 @@ impl WgpuBackend {
             tx.send(result).unwrap();
         });
 
-        self.device.poll(wgpu::Maintain::WaitForSubmissionIndex(submission_index));
-        rx.recv().unwrap().map_err(|_| ComputeError::ExecutionFailed("Buffer mapping failed".to_string()))?;
+        self.device
+            .poll(wgpu::Maintain::WaitForSubmissionIndex(submission_index));
+        rx.recv()
+            .unwrap()
+            .map_err(|_| ComputeError::ExecutionFailed("Buffer mapping failed".to_string()))?;
 
         {
             let view = slice.get_mapped_range();
@@ -323,14 +334,20 @@ impl WgpuBackend {
     ) -> ComputeResult {
         #[cfg(feature = "std")]
         match self.execute_matmul_instrumented(task_id, a, b, c, m, k, n) {
-            Ok(metrics) => ComputeResult::success(task_id, BackendKind::GpuCompute, metrics.dispatch_ns),
+            Ok(metrics) => {
+                ComputeResult::success(task_id, BackendKind::GpuCompute, metrics.dispatch_ns)
+            }
             Err(e) => ComputeResult::failure(task_id, BackendKind::GpuCompute, e),
         }
 
         #[cfg(not(feature = "std"))]
         {
             let _ = (task_id, a, b, c, m, k, n);
-            ComputeResult::failure(task_id, BackendKind::GpuCompute, ComputeError::BackendUnavailable)
+            ComputeResult::failure(
+                task_id,
+                BackendKind::GpuCompute,
+                ComputeError::BackendUnavailable,
+            )
         }
     }
 }
@@ -387,7 +404,9 @@ mod tests {
         let cpu = CpuBackend::new();
         cpu.execute_matmul(TaskId::new(1), &a, &b, &mut c_cpu, m, k, n);
 
-        let metrics = backend.execute_matmul_instrumented(TaskId::new(2), &a, &b, &mut c_gpu, m, k, n).unwrap();
+        let metrics = backend
+            .execute_matmul_instrumented(TaskId::new(2), &a, &b, &mut c_gpu, m, k, n)
+            .unwrap();
         println!("GPU MatMul 32x32 metrics: {:?}", metrics);
 
         for idx in 0..(m * n) {
@@ -395,7 +414,10 @@ mod tests {
             assert!(
                 diff <= 1e-4,
                 "GPU divergence at {}: cpu={}, gpu={}, diff={}",
-                idx, c_cpu[idx], c_gpu[idx], diff
+                idx,
+                c_cpu[idx],
+                c_gpu[idx],
+                diff
             );
         }
     }

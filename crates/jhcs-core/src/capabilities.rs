@@ -1,9 +1,9 @@
 //! Hardware capability discovery and backend descriptor contracts.
 
 extern crate alloc;
+use crate::buffer::Precision;
 use alloc::string::String;
 use alloc::vec::Vec;
-use crate::buffer::Precision;
 
 /// Classification of execution backend architectures.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]

@@ -4,9 +4,7 @@
 
 use jhcs_core::capabilities::{BackendDescriptor, BackendKind};
 use jhcs_core::error::ComputeError;
-use jhcs_platform::{
-    PlatformAdapter, PlatformDeviceEnumerator, PlatformMemory, PlatformTimer,
-};
+use jhcs_platform::{PlatformAdapter, PlatformDeviceEnumerator, PlatformMemory, PlatformTimer};
 use std::alloc::{alloc, dealloc, Layout};
 use std::time::Instant;
 

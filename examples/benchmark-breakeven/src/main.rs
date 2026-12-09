@@ -132,20 +132,40 @@ fn bench_vector_add(
         b.as_mut_slice()[i] = ((i * 29 + 1) % 89) as f32 * 0.125;
     }
 
-    let _ = cpu.execute_vector_add(TaskId::new(0), a.as_slice(), b.as_slice(), c_scalar.as_mut_slice());
-    let _ = simd.execute_vector_add(TaskId::new(0), a.as_slice(), b.as_slice(), c_simd.as_mut_slice());
+    let _ = cpu.execute_vector_add(
+        TaskId::new(0),
+        a.as_slice(),
+        b.as_slice(),
+        c_scalar.as_mut_slice(),
+    );
+    let _ = simd.execute_vector_add(
+        TaskId::new(0),
+        a.as_slice(),
+        b.as_slice(),
+        c_simd.as_mut_slice(),
+    );
 
     let t_broker_ns = measure_broker_overhead(broker, OP_VECTOR_ADD, elems * 4, elems, iterations);
 
     let t1 = Instant::now();
     for _ in 0..iterations {
-        let _ = cpu.execute_vector_add(TaskId::new(1), a.as_slice(), b.as_slice(), c_scalar.as_mut_slice());
+        let _ = cpu.execute_vector_add(
+            TaskId::new(1),
+            a.as_slice(),
+            b.as_slice(),
+            c_scalar.as_mut_slice(),
+        );
     }
     let t_scalar_ns = (t1.elapsed().as_nanos() / (iterations as u128)).max(1);
 
     let t2 = Instant::now();
     for _ in 0..iterations {
-        let _ = simd.execute_vector_add(TaskId::new(2), a.as_slice(), b.as_slice(), c_simd.as_mut_slice());
+        let _ = simd.execute_vector_add(
+            TaskId::new(2),
+            a.as_slice(),
+            b.as_slice(),
+            c_simd.as_mut_slice(),
+        );
     }
     let t_simd_ns = (t2.elapsed().as_nanos() / (iterations as u128)).max(1);
 
@@ -200,20 +220,53 @@ fn bench_matmul(
         b.as_mut_slice()[i] = ((i * 31 + 7) % 100) as f32 * 0.05;
     }
 
-    let _ = cpu.execute_matmul(TaskId::new(0), a.as_slice(), b.as_slice(), c_scalar.as_mut_slice(), n, n, n);
-    let _ = simd.execute_matmul(TaskId::new(0), a.as_slice(), b.as_slice(), c_simd.as_mut_slice(), n, n, n);
+    let _ = cpu.execute_matmul(
+        TaskId::new(0),
+        a.as_slice(),
+        b.as_slice(),
+        c_scalar.as_mut_slice(),
+        n,
+        n,
+        n,
+    );
+    let _ = simd.execute_matmul(
+        TaskId::new(0),
+        a.as_slice(),
+        b.as_slice(),
+        c_simd.as_mut_slice(),
+        n,
+        n,
+        n,
+    );
 
-    let t_broker_ns = measure_broker_overhead(broker, OP_MATMUL, elems * 4, elems, iterations.max(4));
+    let t_broker_ns =
+        measure_broker_overhead(broker, OP_MATMUL, elems * 4, elems, iterations.max(4));
 
     let t1 = Instant::now();
     for _ in 0..iterations {
-        let _ = cpu.execute_matmul(TaskId::new(1), a.as_slice(), b.as_slice(), c_scalar.as_mut_slice(), n, n, n);
+        let _ = cpu.execute_matmul(
+            TaskId::new(1),
+            a.as_slice(),
+            b.as_slice(),
+            c_scalar.as_mut_slice(),
+            n,
+            n,
+            n,
+        );
     }
     let t_scalar_ns = (t1.elapsed().as_nanos() / (iterations as u128)).max(1);
 
     let t2 = Instant::now();
     for _ in 0..iterations {
-        let _ = simd.execute_matmul(TaskId::new(2), a.as_slice(), b.as_slice(), c_simd.as_mut_slice(), n, n, n);
+        let _ = simd.execute_matmul(
+            TaskId::new(2),
+            a.as_slice(),
+            b.as_slice(),
+            c_simd.as_mut_slice(),
+            n,
+            n,
+            n,
+        );
     }
     let t_simd_ns = (t2.elapsed().as_nanos() / (iterations as u128)).max(1);
 
@@ -222,7 +275,10 @@ fn bench_matmul(
         assert!(
             diff <= 1e-2,
             "MatMul parity error at {} for N={}: scalar={}, simd={}",
-            idx, n, c_scalar.as_slice()[idx], c_simd.as_slice()[idx]
+            idx,
+            n,
+            c_scalar.as_slice()[idx],
+            c_simd.as_slice()[idx]
         );
     }
 
@@ -335,13 +391,26 @@ fn export_reports(
     let mut md = String::new();
     md.push_str("# JHCS-RS Host Compute Breakeven Benchmark Report\n\n");
     md.push_str(&format!("> **Environment:** OS `{}` | Arch `{}` | AVX2 `{}` | FMA `{}` | Buffers `#[repr(align(64))]`  \n", os_name, arch, has_avx2, has_fma));
-    md.push_str(&format!("> **GPU Adapter (`wgpu`):** `{}`  \n\n", gpu_desc.unwrap_or("Unavailable — automatic CPU/SIMD fallback verified")));
+    md.push_str(&format!(
+        "> **GPU Adapter (`wgpu`):** `{}`  \n\n",
+        gpu_desc.unwrap_or("Unavailable — automatic CPU/SIMD fallback verified")
+    ));
 
     md.push_str("## 1. Breakeven Summary (Scalar CPU vs SIMD AVX2/FMA vs GPU `wgpu`)\n\n");
     md.push_str(&format!("- **Element-wise `vector_add` SIMD Breakeven (incl. Broker overhead):** {}\n",
         be_vec.map(|s| format!("`{}x{}` (`{}` elements)", s, s, s * s)).unwrap_or_else(|| "Scalar CPU wins across tested sizes (Broker dispatch exceeds SIMD savings on memory-bound stream)".to_string())));
-    md.push_str(&format!("- **Matrix Multiplication `matmul` SIMD Breakeven (incl. Broker overhead):** {}\n",
-        be_simd.map(|s| format!("`{}x{}` (`{}` elements, `{}` FLOPs)", s, s, s * s, 2u64 * (s as u64).pow(3))).unwrap_or_else(|| "Not reached in tested sizes".to_string())));
+    md.push_str(&format!(
+        "- **Matrix Multiplication `matmul` SIMD Breakeven (incl. Broker overhead):** {}\n",
+        be_simd
+            .map(|s| format!(
+                "`{}x{}` (`{}` elements, `{}` FLOPs)",
+                s,
+                s,
+                s * s,
+                2u64 * (s as u64).pow(3)
+            ))
+            .unwrap_or_else(|| "Not reached in tested sizes".to_string())
+    ));
     md.push_str(&format!("- **Matrix Multiplication `matmul` GPU (`wgpu`) Breakeven vs CPU/SIMD:** {}\n\n",
         match (gpu_desc, be_gpu) {
             (None, _) => "GPU adapter not present — deterministic CPU/SIMD fallback path verified without crash.".to_string(),
@@ -349,19 +418,32 @@ fn export_reports(
             (Some(_), None) => "Scalar/SIMD CPU wins across all tested sizes up to 1024x1024 because `wgpu` buffer allocation + upload/download staging dominates end-to-end latency.".to_string(),
         }));
 
-    md.push_str("## 2. Workload A: 2D Grid / Vector Stream (`OP_VECTOR_ADD`, `8^2` .. `1024^2`)\n\n");
+    md.push_str(
+        "## 2. Workload A: 2D Grid / Vector Stream (`OP_VECTOR_ADD`, `8^2` .. `1024^2`)\n\n",
+    );
     md.push_str("| Grid | Elements | Broker Overhead (ns) | Scalar Direct (ns) | Scalar (M elem/s) | SIMD Kernel (ns) | SIMD End-to-End (ns) | E2E SIMD (M elem/s) | Winner |\n");
     md.push_str("| :--- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | :--- |\n");
     for r in vec_rows {
         md.push_str(&format!(
             "| `{}x{}` | {} | {} | {} | {:.1} | {} | {} | {:.1} | **{}** |\n",
-            r.side, r.side, r.elems, r.t_broker_ns, r.t_scalar_ns, r.melem_s_scalar, r.t_simd_ns, r.e2e_simd_ns, r.melem_s_simd, r.winner
+            r.side,
+            r.side,
+            r.elems,
+            r.t_broker_ns,
+            r.t_scalar_ns,
+            r.melem_s_scalar,
+            r.t_simd_ns,
+            r.e2e_simd_ns,
+            r.melem_s_simd,
+            r.winner
         ));
     }
 
     md.push_str("\n## 3. Workload B: Dense Matrix Multiply (`OP_MATMUL`, `8^2` .. `1024^2`)\n\n");
     md.push_str("| Size | Elements | FLOPs | Broker (ns) | Scalar (ns) | SIMD Kernel (ns) | SIMD E2E (ns) | SIMD GFLOP/s | wgpu Upload/Dispatch/Down (ns) | wgpu E2E (ns) | wgpu GFLOP/s | Winner |\n");
-    md.push_str("| :--- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | :--- | ---: | ---: | :--- |\n");
+    md.push_str(
+        "| :--- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | :--- | ---: | ---: | :--- |\n",
+    );
     for r in mm_rows {
         let (xfer_s, gpu_e2e_s, gpu_gf_s) = match &r.wgpu {
             Some(g) => (
@@ -369,23 +451,47 @@ fn export_reports(
                 format!("{}", g.e2e_ns),
                 format!("{:.2}", g.gflops),
             ),
-            None => ("N/A (Fallback)".to_string(), "N/A".to_string(), "N/A".to_string()),
+            None => (
+                "N/A (Fallback)".to_string(),
+                "N/A".to_string(),
+                "N/A".to_string(),
+            ),
         };
         md.push_str(&format!(
             "| `{}x{}` | {} | {} | {} | {} | {} | {} | {:.2} | {} | {} | {} | **{}** |\n",
-            r.n, r.n, r.elems, r.flops, r.t_broker_ns, r.t_scalar_ns, r.t_simd_ns, r.e2e_simd_ns, r.gflops_simd, xfer_s, gpu_e2e_s, gpu_gf_s, r.winner
+            r.n,
+            r.n,
+            r.elems,
+            r.flops,
+            r.t_broker_ns,
+            r.t_scalar_ns,
+            r.t_simd_ns,
+            r.e2e_simd_ns,
+            r.gflops_simd,
+            xfer_s,
+            gpu_e2e_s,
+            gpu_gf_s,
+            r.winner
         ));
     }
 
-    md.push_str("\n## 4. Reproducibility\n\n```bash\ncargo run --release -p benchmark-breakeven\n```\n");
+    md.push_str(
+        "\n## 4. Reproducibility\n\n```bash\ncargo run --release -p benchmark-breakeven\n```\n",
+    );
 
     let md_path = out_dir.join("jhcs_host_breakeven.md");
     fs::write(&md_path, &md).expect("write markdown report");
 
     let mut json = String::from("{\n");
-    json.push_str(&format!("  \"os\": \"{}\",\n  \"arch\": \"{}\",\n  \"avx2\": {},\n  \"fma\": {},\n", os_name, arch, has_avx2, has_fma));
+    json.push_str(&format!(
+        "  \"os\": \"{}\",\n  \"arch\": \"{}\",\n  \"avx2\": {},\n  \"fma\": {},\n",
+        os_name, arch, has_avx2, has_fma
+    ));
     match gpu_desc {
-        Some(g) => json.push_str(&format!("  \"gpu_adapter\": \"{}\",\n", g.replace('\"', "'"))),
+        Some(g) => json.push_str(&format!(
+            "  \"gpu_adapter\": \"{}\",\n",
+            g.replace('\"', "'")
+        )),
         None => json.push_str("  \"gpu_adapter\": null,\n"),
     }
     json.push_str("  \"vector_add\": [\n");
@@ -437,8 +543,14 @@ fn main() {
 
     println!("==========================================================================================");
     println!(" JHCS-RS — Host Breakeven Benchmark (Scalar CPU vs SIMD AVX2/FMA vs wgpu GPU)");
-    println!(" Arch: {} | OS: {} | AVX2: {} | FMA: {} | GPU: {}",
-        std::env::consts::ARCH, std::env::consts::OS, has_avx2, has_fma, gpu_desc.unwrap_or("None (Fallback)"));
+    println!(
+        " Arch: {} | OS: {} | AVX2: {} | FMA: {} | GPU: {}",
+        std::env::consts::ARCH,
+        std::env::consts::OS,
+        has_avx2,
+        has_fma,
+        gpu_desc.unwrap_or("None (Fallback)")
+    );
     println!("==========================================================================================\n");
 
     let vec_sizes = [8usize, 64, 256, 512, 1024];
@@ -490,7 +602,10 @@ fn main() {
             }
         }
         let gpu_info = match &row.wgpu {
-            Some(g) => format!("GPU E2E {:>8} ns (xfer up/disp/dl {}/{}/{}) {:.2} GF/s", g.e2e_ns, g.upload_ns, g.dispatch_ns, g.download_ns, g.gflops),
+            Some(g) => format!(
+                "GPU E2E {:>8} ns (xfer up/disp/dl {}/{}/{}) {:.2} GF/s",
+                g.e2e_ns, g.upload_ns, g.dispatch_ns, g.download_ns, g.gflops
+            ),
             None => "GPU: Fallback CPU/SIMD".to_string(),
         };
         println!(
@@ -501,7 +616,13 @@ fn main() {
     }
 
     let manifest_dir = Path::new(env!("CARGO_MANIFEST_DIR"));
-    let docs_bench_dir = manifest_dir.parent().unwrap().parent().unwrap().join("docs").join("benchmarks");
+    let docs_bench_dir = manifest_dir
+        .parent()
+        .unwrap()
+        .parent()
+        .unwrap()
+        .join("docs")
+        .join("benchmarks");
     export_reports(
         &docs_bench_dir,
         std::env::consts::ARCH,

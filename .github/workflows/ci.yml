@@ -1,0 +1,91 @@
+name: JHCS Multiplatform CI
+
+on:
+  push:
+    branches:
+      - main
+      - "wip/**"
+  pull_request:
+    branches:
+      - main
+  workflow_dispatch:
+
+concurrency:
+  group: jhcs-ci-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  CARGO_TERM_COLOR: always
+
+jobs:
+  test-host:
+    name: Host Build & Test (${{ matrix.os }})
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest]
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Install stable Rust toolchain
+        uses: dtolnay/rust-toolchain@stable
+
+      - name: Cache Cargo registry and build artifacts
+        uses: Swatinem/rust-cache@v2
+
+      - name: Check workspace compilation
+        run: cargo check --workspace --all-targets
+
+      - name: Run workspace unit tests (CPU, SIMD, Broker, WGPU fallback)
+        # Note: standard GitHub Actions runners lack physical GPUs;
+        # jhcs-backend-wgpu skips GPU execution gracefully when no adapter is found.
+        run: cargo test --workspace --exclude jhcs-platform-jinn
+
+  check-nostd:
+    name: Bare-Metal no_std Checks (Linux)
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Install stable Rust toolchain with x86_64-unknown-none
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: x86_64-unknown-none
+
+      - name: Cache Cargo registry and build artifacts
+        uses: Swatinem/rust-cache@v2
+
+      - name: Check no_std core, broker, backends and platform
+        run: |
+          cargo check -p jhcs-core --no-default-features
+          cargo check -p jhcs-broker --no-default-features
+          cargo check -p jhcs-backend-cpu --no-default-features
+          cargo check -p jhcs-backend-simd --no-default-features
+          cargo check -p jhcs-platform --no-default-features
+
+      - name: Check jhcs-platform-jinn for x86_64-unknown-none
+        run: cargo check -p jhcs-platform-jinn --target x86_64-unknown-none --no-default-features
+
+  lint:
+    name: Format & Clippy
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Install stable Rust toolchain with rustfmt and clippy
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          components: rustfmt, clippy
+
+      - name: Cache Cargo registry and build artifacts
+        uses: Swatinem/rust-cache@v2
+
+      - name: Check formatting
+        run: cargo fmt --all -- --check
+
+      - name: Run Clippy
+        run: cargo clippy --workspace --all-targets

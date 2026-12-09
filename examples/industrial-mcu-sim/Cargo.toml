@@ -1,0 +1,9 @@
+[package]
+name = "industrial-mcu-sim"
+version = "0.1.0"
+edition = "2021"
+publish = false
+
+[dependencies]
+jhcs-core = { path = "../../crates/jhcs-core", default-features = false }
+jhcs-backend-cpu = { path = "../../crates/jhcs-backend-cpu", default-features = false }

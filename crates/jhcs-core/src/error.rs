@@ -24,7 +24,10 @@ pub enum ComputeError {
     /// Task execution was explicitly cancelled.
     Cancelled,
     /// Numerical or dimension mismatch (e.g. matrix multiplication shape incompatibility).
-    DimensionMismatch { expected: (usize, usize), actual: (usize, usize) },
+    DimensionMismatch {
+        expected: (usize, usize),
+        actual: (usize, usize),
+    },
     /// Internal execution failure with description.
     ExecutionFailed(String),
 }
@@ -39,7 +42,11 @@ impl core::fmt::Display for ComputeError {
             Self::BufferNotFound(id) => write!(f, "Buffer handle {} not found", id),
             Self::InvalidBufferDescriptor => write!(f, "Invalid buffer descriptor"),
             Self::OutOfMemory { requested, limit } => {
-                write!(f, "Out of memory: requested {} bytes, limit is {}", requested, limit)
+                write!(
+                    f,
+                    "Out of memory: requested {} bytes, limit is {}",
+                    requested, limit
+                )
             }
             Self::UnsupportedOperation(op) => write!(f, "Unsupported operation: {}", op),
             Self::DependencyFailed(id) => write!(f, "Predecessor task {} failed", id),
@@ -47,7 +54,11 @@ impl core::fmt::Display for ComputeError {
             Self::FallbackRejected => write!(f, "Fallback rejected by task policy"),
             Self::Cancelled => write!(f, "Compute task was cancelled"),
             Self::DimensionMismatch { expected, actual } => {
-                write!(f, "Dimension mismatch: expected {:?}, actual {:?}", expected, actual)
+                write!(
+                    f,
+                    "Dimension mismatch: expected {:?}, actual {:?}",
+                    expected, actual
+                )
             }
             Self::ExecutionFailed(msg) => write!(f, "Execution failed: {}", msg),
         }

@@ -3,9 +3,9 @@
 //! Provides deterministic, safe, and cost-aware scheduling policies for selecting
 //! execution units across heterogeneous hardware resources.
 
+use crate::metrics::MetricsRegistry;
 use jhcs_core::capabilities::{BackendKind, ParallelismClass};
 use jhcs_core::task::{ComputeBackend, ComputeTask};
-use crate::metrics::MetricsRegistry;
 
 /// Scheduling intent for foreground latency or cooperative background work.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

@@ -481,7 +481,10 @@ pub fn conv2d_f32(
 
     assert!(input.len() >= in_h * in_w, "Buffer de entrada insuficiente");
     assert!(kernel.len() >= k_h * k_w, "Buffer de kernel insuficiente");
-    assert!(output.len() >= out_h * out_w, "Buffer de saída insuficiente");
+    assert!(
+        output.len() >= out_h * out_w,
+        "Buffer de saída insuficiente"
+    );
 
     #[cfg(target_arch = "x86_64")]
     {
@@ -619,7 +622,10 @@ pub fn scale_image_rgba_simd(
             unsafe {
                 if x + 16 < dst_w {
                     let next_sx = ((x + 16) as u32 * x_ratio) >> 16;
-                    core::arch::x86_64::_mm_prefetch(src.as_ptr().add(row_src0 + next_sx as usize) as *const i8, core::arch::x86_64::_MM_HINT_T0);
+                    core::arch::x86_64::_mm_prefetch(
+                        src.as_ptr().add(row_src0 + next_sx as usize) as *const i8,
+                        core::arch::x86_64::_MM_HINT_T0,
+                    );
                 }
             }
 
@@ -660,8 +666,14 @@ pub fn alpha_blend_rgba_batch_simd(dst: &mut [u32], src: &[u32], len: usize) {
         #[cfg(target_arch = "x86_64")]
         unsafe {
             if i + 16 < count {
-                core::arch::x86_64::_mm_prefetch(src.as_ptr().add(i + 16) as *const i8, core::arch::x86_64::_MM_HINT_T0);
-                core::arch::x86_64::_mm_prefetch(dst.as_ptr().add(i + 16) as *const i8, core::arch::x86_64::_MM_HINT_T0);
+                core::arch::x86_64::_mm_prefetch(
+                    src.as_ptr().add(i + 16) as *const i8,
+                    core::arch::x86_64::_MM_HINT_T0,
+                );
+                core::arch::x86_64::_mm_prefetch(
+                    dst.as_ptr().add(i + 16) as *const i8,
+                    core::arch::x86_64::_MM_HINT_T0,
+                );
             }
         }
         let s = src[i];
@@ -754,7 +766,10 @@ pub fn box_blur_rgba_simd(
             #[cfg(target_arch = "x86_64")]
             unsafe {
                 if x + r + 16 < w {
-                    core::arch::x86_64::_mm_prefetch(src.as_ptr().add(row_start + x + r + 16) as *const i8, core::arch::x86_64::_MM_HINT_T0);
+                    core::arch::x86_64::_mm_prefetch(
+                        src.as_ptr().add(row_start + x + r + 16) as *const i8,
+                        core::arch::x86_64::_MM_HINT_T0,
+                    );
                 }
             }
 
@@ -808,7 +823,10 @@ pub fn box_blur_rgba_simd(
             #[cfg(target_arch = "x86_64")]
             unsafe {
                 if y + r + 8 < h {
-                    core::arch::x86_64::_mm_prefetch(scratch.as_ptr().add((y + r + 8) * w + x) as *const i8, core::arch::x86_64::_MM_HINT_T0);
+                    core::arch::x86_64::_mm_prefetch(
+                        scratch.as_ptr().add((y + r + 8) * w + x) as *const i8,
+                        core::arch::x86_64::_MM_HINT_T0,
+                    );
                 }
             }
 

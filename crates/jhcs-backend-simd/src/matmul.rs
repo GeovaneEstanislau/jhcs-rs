@@ -181,14 +181,7 @@ unsafe fn matmul_f32_simd_x86_sse(
 }
 
 #[allow(dead_code)]
-fn matmul_f32_simd_fallback(
-    a: &[f32],
-    b: &[f32],
-    c: &mut [f32],
-    m: usize,
-    k: usize,
-    n: usize,
-) {
+fn matmul_f32_simd_fallback(a: &[f32], b: &[f32], c: &mut [f32], m: usize, k: usize, n: usize) {
     for i in 0..m {
         let a_row = i * k;
         let c_row = i * n;
@@ -259,10 +252,28 @@ unsafe fn vector_add_f32_simd_x86_avx2(a: &[f32], b: &[f32], c: &mut [f32]) {
         let b_ptr = b.as_ptr().add(i);
         let c_ptr = c.as_mut_ptr().add(i);
 
-        _mm256_storeu_ps(c_ptr, _mm256_add_ps(_mm256_loadu_ps(a_ptr), _mm256_loadu_ps(b_ptr)));
-        _mm256_storeu_ps(c_ptr.add(8), _mm256_add_ps(_mm256_loadu_ps(a_ptr.add(8)), _mm256_loadu_ps(b_ptr.add(8))));
-        _mm256_storeu_ps(c_ptr.add(16), _mm256_add_ps(_mm256_loadu_ps(a_ptr.add(16)), _mm256_loadu_ps(b_ptr.add(16))));
-        _mm256_storeu_ps(c_ptr.add(24), _mm256_add_ps(_mm256_loadu_ps(a_ptr.add(24)), _mm256_loadu_ps(b_ptr.add(24))));
+        _mm256_storeu_ps(
+            c_ptr,
+            _mm256_add_ps(_mm256_loadu_ps(a_ptr), _mm256_loadu_ps(b_ptr)),
+        );
+        _mm256_storeu_ps(
+            c_ptr.add(8),
+            _mm256_add_ps(_mm256_loadu_ps(a_ptr.add(8)), _mm256_loadu_ps(b_ptr.add(8))),
+        );
+        _mm256_storeu_ps(
+            c_ptr.add(16),
+            _mm256_add_ps(
+                _mm256_loadu_ps(a_ptr.add(16)),
+                _mm256_loadu_ps(b_ptr.add(16)),
+            ),
+        );
+        _mm256_storeu_ps(
+            c_ptr.add(24),
+            _mm256_add_ps(
+                _mm256_loadu_ps(a_ptr.add(24)),
+                _mm256_loadu_ps(b_ptr.add(24)),
+            ),
+        );
         i += 32;
     }
 
@@ -270,7 +281,10 @@ unsafe fn vector_add_f32_simd_x86_avx2(a: &[f32], b: &[f32], c: &mut [f32]) {
         let a_ptr = a.as_ptr().add(i);
         let b_ptr = b.as_ptr().add(i);
         let c_ptr = c.as_mut_ptr().add(i);
-        _mm256_storeu_ps(c_ptr, _mm256_add_ps(_mm256_loadu_ps(a_ptr), _mm256_loadu_ps(b_ptr)));
+        _mm256_storeu_ps(
+            c_ptr,
+            _mm256_add_ps(_mm256_loadu_ps(a_ptr), _mm256_loadu_ps(b_ptr)),
+        );
         i += 8;
     }
 
@@ -292,9 +306,18 @@ unsafe fn vector_add_f32_simd_x86_sse(a: &[f32], b: &[f32], c: &mut [f32]) {
         let c_ptr = c.as_mut_ptr().add(i);
 
         _mm_storeu_ps(c_ptr, _mm_add_ps(_mm_loadu_ps(a_ptr), _mm_loadu_ps(b_ptr)));
-        _mm_storeu_ps(c_ptr.add(4), _mm_add_ps(_mm_loadu_ps(a_ptr.add(4)), _mm_loadu_ps(b_ptr.add(4))));
-        _mm_storeu_ps(c_ptr.add(8), _mm_add_ps(_mm_loadu_ps(a_ptr.add(8)), _mm_loadu_ps(b_ptr.add(8))));
-        _mm_storeu_ps(c_ptr.add(12), _mm_add_ps(_mm_loadu_ps(a_ptr.add(12)), _mm_loadu_ps(b_ptr.add(12))));
+        _mm_storeu_ps(
+            c_ptr.add(4),
+            _mm_add_ps(_mm_loadu_ps(a_ptr.add(4)), _mm_loadu_ps(b_ptr.add(4))),
+        );
+        _mm_storeu_ps(
+            c_ptr.add(8),
+            _mm_add_ps(_mm_loadu_ps(a_ptr.add(8)), _mm_loadu_ps(b_ptr.add(8))),
+        );
+        _mm_storeu_ps(
+            c_ptr.add(12),
+            _mm_add_ps(_mm_loadu_ps(a_ptr.add(12)), _mm_loadu_ps(b_ptr.add(12))),
+        );
         i += 16;
     }
 

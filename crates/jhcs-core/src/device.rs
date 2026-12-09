@@ -4,11 +4,11 @@
 //! dedicated accelerators) discovered across the host or native Jinn environment.
 
 extern crate alloc;
-use alloc::string::String;
-use alloc::vec::Vec;
 use crate::buffer::Precision;
 use crate::capabilities::{BackendKind, ParallelismClass};
 use crate::task::OperationId;
+use alloc::string::String;
+use alloc::vec::Vec;
 
 /// Strongly-typed identifier for a registered computational device.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]

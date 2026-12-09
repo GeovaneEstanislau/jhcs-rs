@@ -221,7 +221,9 @@ pub struct BufferSet {
 
 impl BufferSet {
     pub const fn new() -> Self {
-        Self { handles: Vec::new() }
+        Self {
+            handles: Vec::new(),
+        }
     }
 
     pub fn with_capacity(capacity: usize) -> Self {
