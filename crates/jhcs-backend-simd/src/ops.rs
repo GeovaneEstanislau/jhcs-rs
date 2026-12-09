@@ -242,7 +242,7 @@ pub fn rgba_blend_over_u8(
 ) -> Result<(), ComputeError> {
     validate_rgba_lengths(destination, source, output)?;
 
-    #[cfg(target_arch = "x86_64")]
+    #[cfg(all(target_arch = "x86_64", target_feature = "sse2"))]
     {
         if detect_avx2_fma().0 && source.len() >= 8 * 4 {
             // SAFETY: AVX2 support is detected, all buffers have equal lengths,
@@ -320,13 +320,13 @@ fn blend_rgba_pixel(destination: &[u8], source: &[u8], output: &mut [u8]) {
     for channel in 0..3 {
         let numerator = source[channel] as u32 * source_alpha * 255
             + destination[channel] as u32 * destination_alpha * inverse_source_alpha;
-        output[channel] = (numerator as f32 / alpha_numerator as f32 + 0.5) as u8;
+        output[channel] = ((numerator + (alpha_numerator >> 1)) / alpha_numerator) as u8;
     }
 }
 
 /// # Safety
 /// Requires AVX2 support and equal-length RGBA buffers with lengths divisible by four.
-#[cfg(target_arch = "x86_64")]
+#[cfg(all(target_arch = "x86_64", target_feature = "sse2"))]
 #[target_feature(enable = "avx2")]
 unsafe fn rgba_blend_over_u8_avx2(destination: &[u8], source: &[u8], output: &mut [u8]) {
     let pixel_count = source.len() / 4;
