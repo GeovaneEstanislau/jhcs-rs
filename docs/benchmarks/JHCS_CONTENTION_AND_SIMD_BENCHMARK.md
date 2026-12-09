@@ -10,7 +10,7 @@
 - Background vector-add length: `1048576` `f32` elements; maximum chunk: `16384` elements.
 - Background yields cooperatively with `std::thread::yield_now()` between chunks.
 - The interactive path is measured first without a worker, then with one background worker active.
-- Background batches completed during the concurrent measurement: `3`.
+- Background batches completed during the concurrent measurement: `8`.
 - Latency includes broker dispatch and kernel execution, measured by host `Instant` in nanoseconds.
 - Percentiles use the nearest-rank method. This is a synthetic vector-add workload on one Windows x86_64 host.
 - CPU/GPU model and power consumption were not recorded; the contention run did not execute a GPU kernel.
@@ -20,8 +20,8 @@
 
 | State | p50 (ns) | p95 (ns) | p99 (ns) |
 | :--- | ---: | ---: | ---: |
-| Alone | 2300 | 2300 | 8800 |
-| Concurrent with background | 2800 | 2900 | 9400 |
+| Alone | 5600 | 5800 | 6200 |
+| Concurrent with background | 5100 | 5200 | 5700 |
 
 ## Numerical validation
 

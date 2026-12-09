@@ -6,9 +6,9 @@
   "background_elements": 1048576,
   "background_max_chunk_elements": 16384,
   "samples_per_state": 1000,
-  "background_batches": 3,
+  "background_batches": 8,
   "clock": "std::time::Instant",
   "unit": "ns",
-  "interactive_alone": {"p50": 2300, "p95": 2300, "p99": 8800},
-  "interactive_with_background": {"p50": 2800, "p95": 2900, "p99": 9400}
+  "interactive_alone": {"p50": 5600, "p95": 5800, "p99": 6200},
+  "interactive_with_background": {"p50": 5100, "p95": 5200, "p99": 5700}
 }
