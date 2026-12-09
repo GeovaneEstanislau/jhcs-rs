@@ -149,13 +149,12 @@ impl SimdBackend {
         ComputeResult::success(task_id, BackendKind::CpuSimd, 0)
     }
 
-    pub fn execute_reduce_sum(
-        &self,
-        task_id: TaskId,
-        input: &[f32],
-    ) -> (f32, ComputeResult) {
+    pub fn execute_reduce_sum(&self, task_id: TaskId, input: &[f32]) -> (f32, ComputeResult) {
         let sum = reduce_sum_f32(input);
-        (sum, ComputeResult::success(task_id, BackendKind::CpuSimd, 0))
+        (
+            sum,
+            ComputeResult::success(task_id, BackendKind::CpuSimd, 0),
+        )
     }
 }
 
@@ -209,7 +208,15 @@ mod tests {
         let mut c_simd = alloc::vec![0.0f32; m * n];
 
         let cpu = CpuBackend::new();
-        cpu.execute_matmul(jhcs_core::task::TaskId::new(1), &a, &b, &mut c_scalar, m, k, n);
+        cpu.execute_matmul(
+            jhcs_core::task::TaskId::new(1),
+            &a,
+            &b,
+            &mut c_scalar,
+            m,
+            k,
+            n,
+        );
 
         matmul_f32_simd(&a, &b, &mut c_simd, m, k, n).expect("SIMD matmul should succeed");
 
@@ -292,15 +299,22 @@ mod tests {
             }
 
             let kernel = [
-                0.0625, 0.125, 0.0625,
-                0.125,  0.25,  0.125,
-                0.0625, 0.125, 0.0625,
+                0.0625, 0.125, 0.0625, 0.125, 0.25, 0.125, 0.0625, 0.125, 0.0625,
             ];
 
             let mut out_scalar = alloc::vec![0.0f32; out_h * out_w];
             let mut out_simd = alloc::vec![0.0f32; out_h * out_w];
 
-            conv2d_f32_scalar(&input, in_w, &kernel, k_h, k_w, &mut out_scalar, out_h, out_w);
+            conv2d_f32_scalar(
+                &input,
+                in_w,
+                &kernel,
+                k_h,
+                k_w,
+                &mut out_scalar,
+                out_h,
+                out_w,
+            );
             conv2d_f32(&input, in_h, in_w, &kernel, k_h, k_w, &mut out_simd);
 
             for i in 0..out_scalar.len() {
@@ -338,7 +352,16 @@ mod tests {
             let mut out_scalar = alloc::vec![0.0f32; out_h * out_w];
             let mut out_simd = alloc::vec![0.0f32; out_h * out_w];
 
-            conv2d_f32_scalar(&input, in_w, &kernel, k_h, k_w, &mut out_scalar, out_h, out_w);
+            conv2d_f32_scalar(
+                &input,
+                in_w,
+                &kernel,
+                k_h,
+                k_w,
+                &mut out_scalar,
+                out_h,
+                out_w,
+            );
             conv2d_f32(&input, in_h, in_w, &kernel, k_h, k_w, &mut out_simd);
 
             for i in 0..out_scalar.len() {
@@ -433,18 +456,9 @@ mod tests {
         rgba_blend_over_u8(&destination.0, &source.0, &mut simd.0).unwrap();
         assert_eq!(scalar.0, simd.0);
 
-        rgba_blend_over_u8_scalar(
-            &destination.0[..36],
-            &source.0[..36],
-            &mut scalar.0[..36],
-        )
-        .unwrap();
-        rgba_blend_over_u8(
-            &destination.0[..36],
-            &source.0[..36],
-            &mut simd.0[..36],
-        )
-        .unwrap();
+        rgba_blend_over_u8_scalar(&destination.0[..36], &source.0[..36], &mut scalar.0[..36])
+            .unwrap();
+        rgba_blend_over_u8(&destination.0[..36], &source.0[..36], &mut simd.0[..36]).unwrap();
         assert_eq!(scalar.0[..36], simd.0[..36]);
 
         let mut invalid_output = [0; 3];

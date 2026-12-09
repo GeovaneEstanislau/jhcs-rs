@@ -1,11 +1,11 @@
 //! # Task definitions, dependency tracking and execution results.
 
 extern crate alloc;
-use alloc::string::String;
-use alloc::vec::Vec;
 use crate::buffer::BufferSet;
 use crate::capabilities::{BackendKind, ComputeRequirements};
 use crate::error::ComputeError;
+use alloc::string::String;
+use alloc::vec::Vec;
 
 /// Strongly-typed unique task identifier.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
@@ -69,7 +69,9 @@ pub struct DependencySet {
 
 impl DependencySet {
     pub const fn new() -> Self {
-        Self { dependencies: Vec::new() }
+        Self {
+            dependencies: Vec::new(),
+        }
     }
 
     pub fn from_slice(deps: &[TaskId]) -> Self {
@@ -117,12 +119,7 @@ pub struct ComputeTask {
 }
 
 impl ComputeTask {
-    pub fn new(
-        id: TaskId,
-        operation: OperationId,
-        inputs: BufferSet,
-        outputs: BufferSet,
-    ) -> Self {
+    pub fn new(id: TaskId, operation: OperationId, inputs: BufferSet, outputs: BufferSet) -> Self {
         Self {
             id,
             operation,

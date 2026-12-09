@@ -14,9 +14,7 @@ use alloc::string::ToString;
 use alloc::vec::Vec;
 use jhcs_core::capabilities::{BackendDescriptor, BackendKind};
 use jhcs_core::error::ComputeError;
-use jhcs_platform::{
-    PlatformAdapter, PlatformDeviceEnumerator, PlatformMemory, PlatformTimer,
-};
+use jhcs_platform::{PlatformAdapter, PlatformDeviceEnumerator, PlatformMemory, PlatformTimer};
 
 /// High-resolution timer based on the processor's Time Stamp Counter (RDTSC).
 pub struct JinnTimer;

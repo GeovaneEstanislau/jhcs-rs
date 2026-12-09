@@ -1,9 +1,9 @@
 //! Directed Acyclic Graph (DAG) for compute tasks with cycle detection and topological scheduling.
 
 extern crate alloc;
-use alloc::vec::Vec;
 use crate::error::ComputeError;
 use crate::task::{ComputeTask, TaskId};
+use alloc::vec::Vec;
 
 /// Directed Acyclic Graph (DAG) representing tasks and their dependency topology.
 #[derive(Debug, Clone, Default)]
@@ -119,7 +119,12 @@ impl ComputeGraph {
         self.tasks
             .iter()
             .filter(|t| !completed.contains(&t.id))
-            .filter(|t| t.dependencies.as_slice().iter().all(|d| completed.contains(d)))
+            .filter(|t| {
+                t.dependencies
+                    .as_slice()
+                    .iter()
+                    .all(|d| completed.contains(d))
+            })
             .map(|t| t.id)
             .collect()
     }

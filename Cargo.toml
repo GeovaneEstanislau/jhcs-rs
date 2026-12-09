@@ -11,6 +11,7 @@ members = [
     "crates/jhcs-backend-wgpu",
     "examples/matrix-multiplication",
     "examples/benchmark-breakeven",
+    "examples/industrial-mcu-sim",
 ]
 
 [profile.dev]

@@ -21,13 +21,7 @@ pub struct OperationMetrics {
 }
 
 impl OperationMetrics {
-    pub fn record(
-        &mut self,
-        prep_ns: u64,
-        transfer_ns: u64,
-        exec_ns: u64,
-        sync_ns: u64,
-    ) {
+    pub fn record(&mut self, prep_ns: u64, transfer_ns: u64, exec_ns: u64, sync_ns: u64) {
         self.execution_count += 1;
         self.total_prep_ns += prep_ns;
         self.total_transfer_ns += transfer_ns;

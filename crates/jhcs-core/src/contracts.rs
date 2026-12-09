@@ -3,11 +3,11 @@
 //! Provides pluggable abstractions for backends, schedulers, buffers, and telemetry.
 
 extern crate alloc;
-use alloc::vec::Vec;
 use crate::capabilities::{BackendKind, ComputeCapabilities};
 use crate::error::ComputeError;
 use crate::graph::ComputeGraph;
 use crate::task::{ComputeResult, TaskId};
+use alloc::vec::Vec;
 
 /// Trait implemented by any compute backend (Scalar CPU, SIMD CPU, GPU, Dedicated).
 pub trait ComputeBackend: Send + Sync {

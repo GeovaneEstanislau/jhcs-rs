@@ -1,8 +1,8 @@
+use jhcs_broker::{ComputeBroker, DispatchPolicy};
 use jhcs_core::buffer::{BufferHandle, BufferSet};
 use jhcs_core::capabilities::{ComputeRequirements, ParallelismClass};
 use jhcs_core::graph::ComputeGraph;
 use jhcs_core::task::{ComputeTask, TaskId, OP_MATMUL, OP_RELU};
-use jhcs_broker::{ComputeBroker, DispatchPolicy};
 
 fn main() {
     println!("========================================================");
@@ -49,17 +49,11 @@ fn main() {
 
     // 2. Dados das matrizes 4x4
     let a = [
-        1.0f32, 2.0, 3.0, 4.0,
-        5.0, 6.0, 7.0, 8.0,
-        9.0, 1.0, 2.0, 3.0,
-        4.0, 5.0, 6.0, 7.0,
+        1.0f32, 2.0, 3.0, 4.0, 5.0, 6.0, 7.0, 8.0, 9.0, 1.0, 2.0, 3.0, 4.0, 5.0, 6.0, 7.0,
     ];
 
     let b = [
-        1.0f32, 0.0, 0.0, 0.0,
-        0.0, 1.0, 0.0, 0.0,
-        0.0, 0.0, 1.0, 0.0,
-        0.0, 0.0, 0.0, 1.0,
+        1.0f32, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0, 1.0,
     ]; // Matriz identidade 4x4
 
     let mut c = [0.0f32; 16];

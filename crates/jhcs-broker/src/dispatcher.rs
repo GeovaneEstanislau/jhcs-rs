@@ -4,6 +4,8 @@
 //! enforces scheduling policies, and provides guaranteed fallback to scalar execution.
 
 extern crate alloc;
+use crate::metrics::MetricsRegistry;
+use crate::policy::{DispatchPolicy, WorkloadClass, WorkloadLatencyEstimates};
 use alloc::vec::Vec;
 use jhcs_backend_cpu::CpuBackend;
 use jhcs_backend_simd::SimdBackend;
@@ -12,8 +14,6 @@ use jhcs_core::contracts::ComputeScheduler;
 use jhcs_core::error::ComputeError;
 use jhcs_core::graph::ComputeGraph;
 use jhcs_core::task::{ComputeResult, ComputeTask, TaskId};
-use crate::metrics::MetricsRegistry;
-use crate::policy::{DispatchPolicy, WorkloadClass, WorkloadLatencyEstimates};
 
 /// Central broker managing task queues, DAG scheduling, and backend dispatch.
 pub struct ComputeBroker {
@@ -170,9 +170,7 @@ impl ComputeBroker {
                     res
                 }
             }
-            BackendKind::CpuScalar | _ => {
-                self.cpu_backend.execute_vector_add(task.id, a, b, c)
-            }
+            BackendKind::CpuScalar | _ => self.cpu_backend.execute_vector_add(task.id, a, b, c),
         };
 
         self.metrics.record(
@@ -209,14 +207,7 @@ impl ComputeBroker {
                 BackendKind::CpuScalar,
                 ComputeError::DimensionMismatch {
                     expected: (a.len(), 1),
-                    actual: (
-                        if a.len() != b.len() {
-                            b.len()
-                        } else {
-                            c.len()
-                        },
-                        1,
-                    ),
+                    actual: (if a.len() != b.len() { b.len() } else { c.len() }, 1),
                 },
             );
         }
@@ -336,10 +327,9 @@ impl ComputeBroker {
         let chosen = self.select_backend(task, problem_elements);
 
         let result = match chosen {
-            BackendKind::CpuSimd => {
-                self.simd_backend
-                    .execute_conv2d(task.id, input, in_h, in_w, kernel, k_h, k_w, output)
-            }
+            BackendKind::CpuSimd => self
+                .simd_backend
+                .execute_conv2d(task.id, input, in_h, in_w, kernel, k_h, k_w, output),
             BackendKind::CpuScalar | _ => {
                 // Scalar fallback
                 let out_h = if in_h >= k_h { in_h - k_h + 1 } else { 0 };
