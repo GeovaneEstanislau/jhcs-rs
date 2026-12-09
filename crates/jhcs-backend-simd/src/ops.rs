@@ -25,7 +25,7 @@ pub fn detect_avx2_fma() -> (bool, bool) {
         if has_osxsave && has_avx {
             // SAFETY: CPUID.1:ECX.OSXSAVE is set, so XGETBV is available.
             let xcr0 = unsafe { core::arch::x86_64::_xgetbv(0) };
-            if xcr0 & 0x6 != 0x6 {
+            if xcr0 & 0x7 != 0x7 {
                 return (false, false);
             }
             let res7 = core::arch::x86_64::__cpuid_count(7, 0);
