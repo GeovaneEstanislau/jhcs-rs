@@ -5,8 +5,8 @@ nenhum token foi criado ou usado, e nenhum segredo ou ambiente foi configurado.
 
 ## Pré-condições
 
-1. Resolver a decisão de licença e verificar com `cargo package --list` que
-   cada crate contém os textos de licença corretos.
+1. Verificar que os manifests declaram `Apache-2.0` e que `cargo package --list`
+   inclui `LICENSE-APACHE` em cada crate.
 2. Reconfirmar os nomes no crates.io e aprovar as versões.
 3. Manter a ordem `jhcs-core` → `jhcs-backend-cpu` → `jhcs-backend-simd`.
 4. Obter checks verdes no PR de preparação.

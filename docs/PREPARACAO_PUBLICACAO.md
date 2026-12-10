@@ -1,17 +1,17 @@
 # Preparação para publicação no crates.io
 
-**Estado:** auditoria/preparação local. Nenhum crate foi publicado, nenhum token
+**Estado:** preparação local. O mantenedor escolheu Apache-2.0 e os manifests e
+pacotes foram alinhados a essa decisão. Nenhum crate foi publicado, nenhum token
 foi criado ou usado e nenhum Trusted Publisher foi configurado.
 
 ## Conclusão
 
-Os três crates compilam e passam os testes locais descritos abaixo, mas ainda
-**não estão prontos para publicação**. O bloqueio principal é a divergência de
-licença: os manifests declaram `MIT OR Apache-2.0`, enquanto o repositório só
-contém `LICENSE` Apache-2.0 e nenhum dos pacotes inclui texto de licença. Além
-disso, os dry-runs de `jhcs-backend-cpu` e `jhcs-backend-simd` não podem validar
-a cadeia de dependências até que `jhcs-core` exista no registry. Nenhuma
-publicação real deve ocorrer antes das decisões listadas no fim deste relatório.
+Os três crates compilam e passam os testes locais descritos abaixo. A
+inconsistência de licença foi resolvida conforme decisão do mantenedor:
+manifests declaram `Apache-2.0` e cada pacote inclui o texto da licença. A
+validação completa de publicação para CPU e SIMD continua bloqueada até que
+`jhcs-core` exista no registry. Nenhuma publicação real foi autorizada ou
+executada.
 
 ## Nomes e ordem
 
@@ -46,7 +46,7 @@ de release aprovada.
 | Campo | `jhcs-core` | `jhcs-backend-cpu` | `jhcs-backend-simd` |
 |---|---|---|---|
 | Description | Core abstraction layer for Jinn Heterogeneous Compute Service (JHCS) | Scalar reference backend for JHCS (baseline execution and numerical verification) | Runtime-dispatched x86 SIMD backend for JHCS with a scalar fallback |
-| License declarada | `MIT OR Apache-2.0` | `MIT OR Apache-2.0` | `MIT OR Apache-2.0` |
+| License declarada | `Apache-2.0` | `Apache-2.0` | `Apache-2.0` |
 | Repository / README | Repositório JHCS / `README.md` do crate | Repositório JHCS / `README.md` do crate | Repositório JHCS / `README.md` do crate |
 | Keywords | `compute`, `dag`, `heterogeneous`, `no-std` | `compute`, `cpu`, `no-std`, `numerics`, `scalar` | `avx2`, `compute`, `fma`, `no-std`, `simd` |
 | Categories | `data-structures`, `no-std` | `algorithms`, `no-std` | `algorithms`, `hardware-support`, `no-std` |
@@ -62,36 +62,35 @@ doctest com Rust 1.84 não conseguiu linkar por falta das bibliotecas MinGW
 nightly. Isso valida 1.84 como baseline testado, não prova que versões mais
 antigas também não funcionem.
 
-## Licenças: decisão bloqueadora
+## Licença escolhida e verificada
 
-O único arquivo encontrado com nome `LICENSE*` é o [`LICENSE`](../LICENSE), cujo
-texto é Apache-2.0. Os três manifests declaram `MIT OR Apache-2.0`; não existe
-texto MIT no repositório. `cargo package --list` confirmou que nenhum dos três
-pacotes inclui um arquivo de licença.
+O mantenedor escolheu `Apache-2.0`. Os três manifests agora declaram essa
+licença e cada crate contém `LICENSE-APACHE`, copiado sem alterações do
+[`LICENSE`](../LICENSE) Apache-2.0 da raiz. Os hashes SHA-256 das três cópias
+foram comparados e são idênticos ao arquivo de origem. `cargo package --list`
+confirma a inclusão em todos os pacotes.
 
-Opções para decisão do mantenedor (não é aconselhamento jurídico):
+## Checklist por crate
 
-1. **Apache-2.0 em todos:** alinhar os metadados dos crates à licença escolhida
-   e garantir que cada pacote contenha o texto Apache-2.0.
-2. **MIT OR Apache-2.0 em todos:** manter a licença dual somente após incluir
-   os dois textos apropriados (`LICENSE-MIT` e `LICENSE-APACHE`) nos pacotes e
-   alinhar a declaração da raiz.
-3. **Outra decisão de licenciamento:** revisar com aconselhamento apropriado,
-   atualizar raiz/manifests e verificar novamente os arquivos empacotados.
-
-Não alterei a licença. Não publicar enquanto a declaração e os textos incluídos
-em cada pacote não estiverem consistentes.
+| Crate | Estado | Pronto | Pendente/bloqueado |
+|---|---|---|---|
+| `jhcs-core` | Pendente | Metadados, README, exemplo, testes, licença empacotada e dry-run passaram. | Aprovação da versão inicial e autorização da publicação manual; reconfirmar o nome antes do release. |
+| `jhcs-backend-cpu` | Bloqueado | Metadados, README, exemplo, testes e inclusão da licença verificados. | Dry-run completo depende de `jhcs-core` publicado; versão e autorização do release pendentes. |
+| `jhcs-backend-simd` | Bloqueado | Metadados, README, exemplo, testes, fallback forçado e inclusão da licença verificados. | Dry-run completo depende de `jhcs-core` publicado; versão e autorização do release pendentes. |
 
 ## Arquivos empacotados e dry-runs
 
 `cargo package --list` foi executado para cada crate. As listas continham:
 
-- `jhcs-core`: 13 arquivos, incluindo manifest, lockfile, README e fontes;
-- `jhcs-backend-cpu`: 8 arquivos, incluindo manifest, lockfile, README e fontes;
-- `jhcs-backend-simd`: 8 arquivos, incluindo manifest, lockfile, README e fontes.
+- `jhcs-core`: 14 arquivos, incluindo `LICENSE-APACHE`, manifest, lockfile,
+  README e fontes;
+- `jhcs-backend-cpu`: 9 arquivos, incluindo `LICENSE-APACHE`, manifest,
+  lockfile, README e fontes;
+- `jhcs-backend-simd`: 9 arquivos, incluindo `LICENSE-APACHE`, manifest,
+  lockfile, README e fontes.
 
 Não apareceram benchmarks pesados, dados, logs ou segredos. Nenhuma lista
-continha `LICENSE`, `LICENSE-MIT` ou `LICENSE-APACHE`.
+continha uma licença MIT, que não é declarada nem oferecida pelos crates.
 
 Os `cargo publish --dry-run --allow-dirty` foram executados com um `CARGO_HOME`
 temporário vazio e sem variáveis de ambiente de token; o diretório temporário
@@ -99,7 +98,7 @@ foi removido depois. Nenhum `cargo login` ou upload real foi executado.
 
 | Ordem | Resultado do dry-run |
 |---|---|
-| `jhcs-core` | Exit 0. Empacotou 13 arquivos, 41.0 KiB (10.6 KiB comprimidos), verificou o pacote e abortou o upload por ser dry-run. A saída está muito abaixo do limite de 10 MB por pacote. |
+| `jhcs-core` | Exit 0. Empacotou 14 arquivos, 41.7 KiB (10.9 KiB comprimidos), incluindo `LICENSE-APACHE`, verificou o pacote e abortou o upload por ser dry-run. A saída está muito abaixo do limite de 10 MB por pacote. |
 | `jhcs-backend-cpu` | Exit 101 antes de gerar o arquivo do pacote: `no matching package named jhcs-core found` no índice crates.io. |
 | `jhcs-backend-simd` | Exit 101 antes de gerar o arquivo do pacote: `no matching package named jhcs-core found` no índice crates.io. |
 
@@ -121,7 +120,8 @@ dry-runs. Os tamanhos comprimidos de CPU e SIMD permanecem não medidos por
   do target `unknown-none` e que o Ring 3 do Jinn usa SSE2; AVX2/FMA depende de
   XSAVE/XRSTOR (IMP-06).
 - O CI já existente cobre Ubuntu e Windows; foi adicionada a execução do
-  feature `force-scalar`. O workflow remoto ainda precisa rodar no PR.
+  feature `force-scalar`. O run anterior no PR passou; esta atualização de
+  licença requer uma nova execução antes do merge.
 
 Resultados locais no Windows (GNU):
 
@@ -136,12 +136,12 @@ Resultados locais no Windows (GNU):
 | `cargo +1.84 test -p jhcs-backend-simd --features force-scalar --lib` | SIMD 9/9 |
 | Rust 1.84 `check` dos três crates para `x86_64-unknown-none --no-default-features` | Passou |
 
-`cargo-audit` e `cargo-deny` não estão instalados; não foram executados. Não foi
-possível validar remotamente a matriz Ubuntu/Windows antes da criação do PR.
+`cargo-audit` e `cargo-deny` não estão instalados; não foram executados.
 
 ## Decisões e pendências
 
-- [ ] Escolher a licença e alinhar manifest, raiz e textos empacotados.
+- [x] Alinhar os três crates à licença Apache-2.0 escolhida e verificar as
+  cópias em `cargo package --list`.
 - [ ] Reconfirmar disponibilidade dos cinco nomes imediatamente antes do release.
 - [ ] Aprovar ou alterar a versão inicial proposta `0.1.0`.
 - [ ] Aprovar a publicação inicial manual, em ordem, após os bloqueios acima.

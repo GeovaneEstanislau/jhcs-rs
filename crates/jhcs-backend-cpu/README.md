@@ -38,6 +38,5 @@ remain blocked there until XSAVE/XRSTOR support (IMP-06).
 JHCS development uses AI-assisted tools alongside human review and automated
 tests; this does not guarantee correctness.
 
-The manifest currently declares `MIT OR Apache-2.0`, while the repository
-contains only an Apache-2.0 `LICENSE`. Publication is blocked pending a license
-decision and matching license texts.
+The crate is licensed under Apache-2.0. Its package includes the repository's
+Apache-2.0 license text as `LICENSE-APACHE`.
