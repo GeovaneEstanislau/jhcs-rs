@@ -1,0 +1,8 @@
+[package]
+name = "jhcs-platform-mcu"
+version = "0.1.0"
+edition = "2021"
+
+[dependencies]
+jhcs-backend-simd = { path = "../jhcs-backend-simd", default-features = false }
+jhcs-broker = { path = "../jhcs-broker", default-features = false }

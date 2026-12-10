@@ -6,6 +6,7 @@ members = [
     "crates/jhcs-backend-cpu",
     "crates/jhcs-backend-simd",
     "crates/jhcs-platform",
+    "crates/jhcs-platform-mcu",
     "crates/jhcs-platform-host",
     "crates/jhcs-platform-jinn",
     "crates/jhcs-backend-wgpu",

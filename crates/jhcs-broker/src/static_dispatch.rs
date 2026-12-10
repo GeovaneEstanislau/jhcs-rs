@@ -1,7 +1,9 @@
 use jhcs_backend_simd::matmul::{matmul_f32_simd, vector_add_f32_simd};
+#[cfg(target_arch = "x86_64")]
+use jhcs_backend_simd::ops::detect_avx2_fma;
 use jhcs_backend_simd::ops::{
-    alpha_blend_rgba_batch_instrumented, conv2d_f32_instrumented, detect_avx2_fma,
-    reduce_sum_f32_instrumented, rgba_blend_over_u8_instrumented, DispatchBackend, DispatchMetrics,
+    alpha_blend_rgba_batch_instrumented, conv2d_f32_instrumented, reduce_sum_f32_instrumented,
+    rgba_blend_over_u8_instrumented, DispatchBackend, DispatchMetrics,
 };
 use jhcs_core::error::ComputeError;
 
