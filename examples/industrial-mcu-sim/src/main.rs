@@ -1,46 +1,54 @@
-use jhcs_backend_cpu::CpuBackend;
-use jhcs_core::task::TaskId;
+use jhcs_broker::StaticComputeBroker;
+use jhcs_platform_mcu::{
+    encode_sample_frame, fir_weighted_sum, SafetyMode, TickGuard, MAX_FRAME_LEN, MAX_SAMPLES,
+};
 
-/// Deterministic no-heap industrial MCU/RTOS control loop simulator.
-/// Models an Arduino/ARM/RTOS-class controller: fixed-size static buffers,
-/// periodic sensor sampling, scalar FIR filter via `execute_dot_product`,
-/// actuator output, and deterministic fault recovery.
-const WINDOW: usize = 8;
+const WINDOW: usize = MAX_SAMPLES;
 const SETPOINT: f32 = 50.0;
-const FAULT_THRESHOLD: f32 = 95.0;
 
 fn main() {
-    let cpu = CpuBackend::new();
-    let mut sensor_ring = [48.0f32, 49.0, 50.0, 51.0, 50.0, 49.5, 50.5, 50.0];
-    let weights = [1.0f32 / (WINDOW as f32); WINDOW];
-    let mut safe_mode_recoveries: u32 = 0;
+    let broker = StaticComputeBroker::new();
+    let samples = [48.0f32, 49.0, 50.0, 51.0, 50.0, 49.5, 50.5, 50.0];
+    let weights = [1.0f32 / WINDOW as f32; WINDOW];
+    let mut products = [0.0f32; WINDOW];
+    let mut guard = TickGuard::new(0, 95, 0, 200, 2).expect("valid simulator safety configuration");
+    let mut frame = [0u8; MAX_FRAME_LEN];
 
-    println!("=== Industrial MCU/RTOS Deterministic Control Loop (no-heap) ===");
-    for tick in 0..12usize {
-        // Inject transient sensor spike at tick 6 to test deterministic fault recovery
+    println!("=== Industrial MCU/RTOS deterministic no-heap loop ===");
+    for tick in 0..12u16 {
         let raw_sample = if tick == 6 {
-            120.0
+            120
         } else {
-            49.0 + (tick % 3) as f32
+            49 + (tick % 3) as i16
         };
-        sensor_ring[tick % WINDOW] = raw_sample;
+        let mut tick_samples = samples;
+        tick_samples[tick as usize % WINDOW] = raw_sample as f32;
+        let (average, reference, metrics) =
+            fir_weighted_sum(&broker, &tick_samples, &weights, &mut products);
+        let requested = ((SETPOINT - average) * 50.0).clamp(-1000.0, 1000.0) as i16;
+        let start_cycles = tick as u64 * 1000;
+        guard.begin_tick(start_cycles);
+        let elapsed_cycles = if tick == 9 { 250 } else { 100 };
+        let outcome = guard.finish_tick(start_cycles + elapsed_cycles, raw_sample, requested);
+        let frame_flags = u8::from(matches!(outcome.mode, SafetyMode::FaultClamp(_)));
+        let frame_len =
+            encode_sample_frame(tick, frame_flags, &[raw_sample, average as i16], &mut frame)
+                .expect("two samples fit the static frame");
 
-        let mut avg = 0.0f32;
-        let _ = cpu.execute_dot_product(TaskId::new(tick as u64), &sensor_ring, &weights, &mut avg);
-
-        if raw_sample > FAULT_THRESHOLD {
-            safe_mode_recoveries += 1;
-            sensor_ring[tick % WINDOW] = SETPOINT;
+        if let Some(fault) = outcome.fault {
             println!(
-                "tick={:02} raw={:6.2} avg={:6.2} -> FAULT_CLAMP actuator=0.00 (recoveries={})",
-                tick, raw_sample, avg, safe_mode_recoveries
+                "tick={tick:02} fault={fault:?} actuator={} frame_bytes={frame_len} backend={} parity={}",
+                outcome.actuator,
+                metrics.backend.as_str(),
+                (average - reference).abs() <= 0.0001
             );
         } else {
-            let error = SETPOINT - avg;
-            let actuator = (error * 0.5).clamp(-10.0, 10.0);
             println!(
-                "tick={:02} raw={:6.2} avg={:6.2} -> OK actuator={:+.2}",
-                tick, raw_sample, avg, actuator
+                "tick={tick:02} raw={raw_sample} avg={average:.2} actuator={} frame_bytes={frame_len} backend={} parity={} recovered={}",
+                outcome.actuator,
+                metrics.backend.as_str(),
+                (average - reference).abs() <= 0.0001,
+                outcome.recovered
             );
         }
     }
