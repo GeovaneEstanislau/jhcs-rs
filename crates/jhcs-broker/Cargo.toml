@@ -8,7 +8,9 @@ license = "MIT OR Apache-2.0"
 
 [features]
 default = ["std"]
+alloc = ["dep:jhcs-backend-cpu"]
 std = [
+    "alloc",
     "jhcs-core/std",
     "jhcs-backend-cpu/std",
     "jhcs-backend-simd/std",
@@ -16,5 +18,5 @@ std = [
 
 [dependencies]
 jhcs-core = { path = "../jhcs-core", default-features = false }
-jhcs-backend-cpu = { path = "../jhcs-backend-cpu", default-features = false }
+jhcs-backend-cpu = { path = "../jhcs-backend-cpu", default-features = false, optional = true }
 jhcs-backend-simd = { path = "../jhcs-backend-simd", default-features = false }

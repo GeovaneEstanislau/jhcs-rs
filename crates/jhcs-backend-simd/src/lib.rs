@@ -13,9 +13,11 @@ pub mod ops;
 
 pub use matmul::{matmul_f32_simd, vector_add_f32_simd};
 pub use ops::{
-    alpha_blend_rgba_batch_simd, box_blur_rgba_simd, conv2d_f32, conv2d_f32_scalar, layer_norm_f32,
-    layer_norm_f32_scalar, reduce_sum_f32, reduce_sum_f32_scalar, rgba_blend_over_u8,
-    rgba_blend_over_u8_scalar, scale_image_rgba_simd,
+    alpha_blend_rgba_batch_instrumented, alpha_blend_rgba_batch_simd, box_blur_rgba_simd,
+    conv2d_f32, conv2d_f32_instrumented, conv2d_f32_scalar, layer_norm_f32, layer_norm_f32_scalar,
+    reduce_sum_f32, reduce_sum_f32_instrumented, reduce_sum_f32_scalar, rgba_blend_over_u8,
+    rgba_blend_over_u8_instrumented, rgba_blend_over_u8_scalar, scale_image_rgba_simd,
+    DispatchBackend, DispatchMetrics,
 };
 
 use alloc::string::ToString;
@@ -450,6 +452,7 @@ mod tests {
                 },
             ]);
         }
+
         assert_eq!((&source.0 as *const u8 as usize) % 64, 0);
 
         rgba_blend_over_u8_scalar(&destination.0, &source.0, &mut scalar.0).unwrap();
@@ -463,5 +466,55 @@ mod tests {
 
         let mut invalid_output = [0; 3];
         assert!(rgba_blend_over_u8(&[0; 3], &[0; 3], &mut invalid_output).is_err());
+    }
+
+    #[test]
+    fn test_instrumented_kernel_metrics_match_dispatched_work() {
+        let reduction_input = [1.0_f32; 64];
+        let (sum, reduction_metrics) = reduce_sum_f32_instrumented(&reduction_input);
+        assert_eq!(sum, 64.0);
+        assert_eq!(reduction_metrics.items, reduction_input.len());
+        assert_eq!(
+            reduction_metrics.backend,
+            if ops::detect_avx2_fma().0 {
+                DispatchBackend::Avx2
+            } else {
+                DispatchBackend::Scalar
+            }
+        );
+
+        let conv_input = [1.0_f32; 12 * 12];
+        let conv_kernel = [1.0_f32; 3 * 3];
+        let mut conv_output = [0.0_f32; 10 * 10];
+        let conv_metrics =
+            conv2d_f32_instrumented(&conv_input, 12, 12, &conv_kernel, 3, 3, &mut conv_output);
+        assert_eq!(conv_output, [9.0_f32; 10 * 10]);
+        assert_eq!(conv_metrics.items, conv_output.len());
+        assert_eq!(
+            conv_metrics.backend,
+            if ops::detect_avx2_fma() == (true, true) {
+                DispatchBackend::Avx2
+            } else {
+                DispatchBackend::Scalar
+            }
+        );
+
+        let destination = [0_u8; 128];
+        let source = [0_u8; 128];
+        let mut output = [0_u8; 128];
+        let rgba_metrics =
+            rgba_blend_over_u8_instrumented(&destination, &source, &mut output).unwrap();
+        assert_eq!(rgba_metrics.items, 32);
+        assert_eq!(
+            rgba_metrics.backend,
+            if ops::detect_avx2_fma().0 {
+                DispatchBackend::Avx2
+            } else {
+                DispatchBackend::Scalar
+            }
+        );
+        assert!(reduction_metrics.elapsed_cycles.is_some());
+        assert!(conv_metrics.elapsed_cycles.is_some());
+        assert!(rgba_metrics.elapsed_cycles.is_some());
     }
 }

@@ -7,6 +7,48 @@ extern crate alloc;
 use core::arch::x86_64::*;
 use jhcs_core::error::ComputeError;
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum DispatchBackend {
+    Scalar,
+    Sse2,
+    Avx2,
+}
+
+impl DispatchBackend {
+    pub const fn as_str(self) -> &'static str {
+        match self {
+            Self::Scalar => "scalar",
+            Self::Sse2 => "sse2",
+            Self::Avx2 => "avx2",
+        }
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct DispatchMetrics {
+    pub backend: DispatchBackend,
+    pub items: usize,
+    pub elapsed_cycles: Option<u64>,
+}
+
+#[inline]
+fn read_tsc() -> Option<u64> {
+    #[cfg(target_arch = "x86_64")]
+    {
+        // SAFETY: RDTSC is available as an unprivileged instruction on x86_64.
+        Some(unsafe { core::arch::x86_64::_rdtsc() })
+    }
+    #[cfg(not(target_arch = "x86_64"))]
+    {
+        None
+    }
+}
+
+#[inline]
+fn elapsed_cycles(start: Option<u64>, end: Option<u64>) -> Option<u64> {
+    start.zip(end).map(|(start, end)| end.saturating_sub(start))
+}
+
 /// Detects AVX2 and FMA support at runtime dynamically across `std` and `no_std`.
 #[inline]
 pub fn detect_avx2_fma() -> (bool, bool) {
@@ -63,6 +105,25 @@ pub fn reduce_sum_f32(input: &[f32]) -> f32 {
     }
 
     reduce_sum_f32_scalar(input)
+}
+
+pub fn reduce_sum_f32_instrumented(input: &[f32]) -> (f32, DispatchMetrics) {
+    let start = read_tsc();
+    let result = reduce_sum_f32(input);
+    let end = read_tsc();
+    let backend = if input.len() >= 32 && detect_avx2_fma().0 {
+        DispatchBackend::Avx2
+    } else {
+        DispatchBackend::Scalar
+    };
+    (
+        result,
+        DispatchMetrics {
+            backend,
+            items: input.len(),
+            elapsed_cycles: elapsed_cycles(start, end),
+        },
+    )
 }
 
 #[inline]
@@ -256,6 +317,29 @@ pub fn rgba_blend_over_u8(
 
     blend_rgba_pixels_scalar(destination, source, output);
     Ok(())
+}
+
+pub fn rgba_blend_over_u8_instrumented(
+    destination: &[u8],
+    source: &[u8],
+    output: &mut [u8],
+) -> Result<DispatchMetrics, ComputeError> {
+    let start = read_tsc();
+    rgba_blend_over_u8(destination, source, output)?;
+    let end = read_tsc();
+    #[cfg(all(target_arch = "x86_64", target_feature = "sse2"))]
+    let backend = if source.len() >= 8 * 4 && detect_avx2_fma().0 {
+        DispatchBackend::Avx2
+    } else {
+        DispatchBackend::Scalar
+    };
+    #[cfg(not(all(target_arch = "x86_64", target_feature = "sse2")))]
+    let backend = DispatchBackend::Scalar;
+    Ok(DispatchMetrics {
+        backend,
+        items: source.len() / 4,
+        elapsed_cycles: elapsed_cycles(start, end),
+    })
 }
 
 /// Scalar reference implementation for straight-alpha source-over compositing.
@@ -501,6 +585,40 @@ pub fn conv2d_f32(
     conv2d_f32_scalar(input, in_w, kernel, k_h, k_w, output, out_h, out_w);
 }
 
+pub fn conv2d_f32_instrumented(
+    input: &[f32],
+    in_h: usize,
+    in_w: usize,
+    kernel: &[f32],
+    k_h: usize,
+    k_w: usize,
+    output: &mut [f32],
+) -> DispatchMetrics {
+    let out_h = in_h - k_h + 1;
+    let out_w = in_w - k_w + 1;
+    let start = read_tsc();
+    conv2d_f32(input, in_h, in_w, kernel, k_h, k_w, output);
+    let end = read_tsc();
+    #[cfg(target_arch = "x86_64")]
+    let backend = if out_w >= 8 {
+        let (has_avx2, has_fma) = detect_avx2_fma();
+        if has_avx2 && has_fma {
+            DispatchBackend::Avx2
+        } else {
+            DispatchBackend::Scalar
+        }
+    } else {
+        DispatchBackend::Scalar
+    };
+    #[cfg(not(target_arch = "x86_64"))]
+    let backend = DispatchBackend::Scalar;
+    DispatchMetrics {
+        backend,
+        items: out_h * out_w,
+        elapsed_cycles: elapsed_cycles(start, end),
+    }
+}
+
 pub fn conv2d_f32_scalar(
     input: &[f32],
     in_w: usize,
@@ -699,6 +817,21 @@ pub fn alpha_blend_rgba_batch_simd(dst: &mut [u32], src: &[u32], len: usize) {
             dst[i] = (0xFF << 24) | (out_r << 16) | (out_g << 8) | out_b;
         }
         i += 1;
+    }
+}
+
+pub fn alpha_blend_rgba_batch_instrumented(
+    dst: &mut [u32],
+    src: &[u32],
+    len: usize,
+) -> DispatchMetrics {
+    let start = read_tsc();
+    alpha_blend_rgba_batch_simd(dst, src, len);
+    let end = read_tsc();
+    DispatchMetrics {
+        backend: DispatchBackend::Scalar,
+        items: len.min(dst.len()).min(src.len()),
+        elapsed_cycles: elapsed_cycles(start, end),
     }
 }
 

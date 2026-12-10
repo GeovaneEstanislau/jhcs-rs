@@ -5,17 +5,26 @@
 //! Orchestrates tasks, resolves dependency graphs, tracks execution metrics,
 //! and deterministically selects the optimal backend for each workload.
 
+#[cfg(feature = "alloc")]
 extern crate alloc;
 
+#[cfg(feature = "alloc")]
 pub mod dispatcher;
+#[cfg(feature = "alloc")]
 pub mod metrics;
+#[cfg(feature = "alloc")]
 pub mod policy;
+pub mod static_dispatch;
 
+#[cfg(feature = "alloc")]
 pub use dispatcher::ComputeBroker;
+#[cfg(feature = "alloc")]
 pub use metrics::{MetricsRegistry, OperationMetrics};
+#[cfg(feature = "alloc")]
 pub use policy::{DispatchPolicy, WorkloadClass, WorkloadLatencyEstimates};
+pub use static_dispatch::StaticComputeBroker;
 
-#[cfg(test)]
+#[cfg(all(test, feature = "alloc"))]
 mod tests {
     use super::*;
     use jhcs_core::buffer::BufferSet;
