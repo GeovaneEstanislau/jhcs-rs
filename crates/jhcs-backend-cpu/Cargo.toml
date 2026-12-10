@@ -4,11 +4,20 @@ version = "0.1.0"
 edition = "2021"
 authors = ["Jinn OS Core Team"]
 description = "Scalar reference backend for JHCS (baseline execution and numerical verification)"
-license = "MIT OR Apache-2.0"
+license = "Apache-2.0"
+rust-version = "1.84"
+repository = "https://github.com/GeovaneEstanislau/jhcs-rs"
+readme = "README.md"
+keywords = ["compute", "cpu", "no-std", "numerics", "scalar"]
+categories = ["algorithms", "no-std"]
+publish = ["crates-io"]
 
 [features]
 default = ["std"]
 std = ["jhcs-core/std"]
 
 [dependencies]
-jhcs-core = { path = "../jhcs-core", default-features = false }
+jhcs-core = { version = "0.1.0", path = "../jhcs-core", default-features = false }
+
+[package.metadata.docs.rs]
+no-default-features = true

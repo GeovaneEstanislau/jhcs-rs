@@ -4,6 +4,23 @@
 //!
 //! Foundational contracts, dataflow graph abstractions, capabilities,
 //! devices, and buffer models for cooperative, multi-platform heterogeneous computing.
+//!
+//! # Example
+//!
+//! ```
+//! use jhcs_core::{BufferSet, ComputeGraph, ComputeTask, TaskId, OP_RELU};
+//!
+//! let mut graph = ComputeGraph::new();
+//! graph
+//!     .add_task(ComputeTask::new(
+//!         TaskId::new(1),
+//!         OP_RELU,
+//!         BufferSet::new(),
+//!         BufferSet::new(),
+//!     ))
+//!     .unwrap();
+//! assert_eq!(graph.execution_batches().unwrap().len(), 1);
+//! ```
 
 extern crate alloc;
 

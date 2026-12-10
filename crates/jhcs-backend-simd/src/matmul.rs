@@ -20,7 +20,13 @@ pub fn matmul_f32_simd(
 
     c.fill(0.0);
 
-    #[cfg(target_arch = "x86_64")]
+    #[cfg(all(
+        target_arch = "x86_64",
+        not(target_os = "none"),
+        not(feature = "force-scalar")
+    ))]
+    // SAFETY: As dimensões foram validadas acima; AVX2/FMA é detectado em runtime
+    // e o alvo x86_64 hosted garante SSE2.
     unsafe {
         let (has_avx2, has_fma) = crate::ops::detect_avx2_fma();
         if has_avx2 && has_fma && n >= 8 {
@@ -30,7 +36,11 @@ pub fn matmul_f32_simd(
         }
     }
 
-    #[cfg(not(target_arch = "x86_64"))]
+    #[cfg(any(
+        not(target_arch = "x86_64"),
+        target_os = "none",
+        feature = "force-scalar"
+    ))]
     {
         matmul_f32_simd_fallback(a, b, c, m, k, n);
     }
@@ -38,7 +48,13 @@ pub fn matmul_f32_simd(
     Ok(())
 }
 
-#[cfg(target_arch = "x86_64")]
+/// # Safety
+/// Requires AVX2 and FMA support and slices sized for the specified dimensions.
+#[cfg(all(
+    target_arch = "x86_64",
+    not(target_os = "none"),
+    not(feature = "force-scalar")
+))]
 #[target_feature(enable = "avx2,fma")]
 unsafe fn matmul_f32_simd_x86_avx2_fma(
     a: &[f32],
@@ -109,8 +125,14 @@ unsafe fn matmul_f32_simd_x86_avx2_fma(
     }
 }
 
-#[cfg(target_arch = "x86_64")]
-#[target_feature(enable = "sse,sse2")]
+/// # Safety
+/// Requires SSE2 support and slices sized for the specified dimensions.
+#[cfg(all(
+    target_arch = "x86_64",
+    not(target_os = "none"),
+    not(feature = "force-scalar")
+))]
+#[target_feature(enable = "sse2")]
 unsafe fn matmul_f32_simd_x86_sse(
     a: &[f32],
     b: &[f32],
@@ -223,7 +245,13 @@ pub fn vector_add_f32_simd(a: &[f32], b: &[f32], c: &mut [f32]) -> Result<(), Co
         });
     }
 
-    #[cfg(target_arch = "x86_64")]
+    #[cfg(all(
+        target_arch = "x86_64",
+        not(target_os = "none"),
+        not(feature = "force-scalar")
+    ))]
+    // SAFETY: Os comprimentos foram validados acima; AVX2 é detectado em runtime
+    // e o alvo x86_64 hosted garante SSE2.
     unsafe {
         let (has_avx2, _) = crate::ops::detect_avx2_fma();
         if has_avx2 && a.len() >= 32 {
@@ -233,7 +261,11 @@ pub fn vector_add_f32_simd(a: &[f32], b: &[f32], c: &mut [f32]) -> Result<(), Co
         }
     }
 
-    #[cfg(not(target_arch = "x86_64"))]
+    #[cfg(any(
+        not(target_arch = "x86_64"),
+        target_os = "none",
+        feature = "force-scalar"
+    ))]
     {
         vector_add_f32_simd_fallback(a, b, c);
     }
@@ -241,7 +273,13 @@ pub fn vector_add_f32_simd(a: &[f32], b: &[f32], c: &mut [f32]) -> Result<(), Co
     Ok(())
 }
 
-#[cfg(target_arch = "x86_64")]
+/// # Safety
+/// Requires AVX2 support and input/output slices with equal lengths.
+#[cfg(all(
+    target_arch = "x86_64",
+    not(target_os = "none"),
+    not(feature = "force-scalar")
+))]
 #[target_feature(enable = "avx2")]
 unsafe fn vector_add_f32_simd_x86_avx2(a: &[f32], b: &[f32], c: &mut [f32]) {
     use core::arch::x86_64::*;
@@ -294,8 +332,14 @@ unsafe fn vector_add_f32_simd_x86_avx2(a: &[f32], b: &[f32], c: &mut [f32]) {
     }
 }
 
-#[cfg(target_arch = "x86_64")]
-#[target_feature(enable = "sse,sse2")]
+/// # Safety
+/// Requires SSE2 support and input/output slices with equal lengths.
+#[cfg(all(
+    target_arch = "x86_64",
+    not(target_os = "none"),
+    not(feature = "force-scalar")
+))]
+#[target_feature(enable = "sse2")]
 unsafe fn vector_add_f32_simd_x86_sse(a: &[f32], b: &[f32], c: &mut [f32]) {
     use core::arch::x86_64::*;
     let n = a.len();

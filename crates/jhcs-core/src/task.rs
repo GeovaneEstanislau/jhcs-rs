@@ -34,18 +34,13 @@ pub const OP_REDUCE_SUM: OperationId = OperationId("reduce_sum");
 pub const OP_DOT_PRODUCT: OperationId = OperationId("dot_product");
 
 /// Execution priority levels for scheduling and resource contention resolution.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub enum TaskPriority {
     Low = 0,
+    #[default]
     Normal = 1,
     High = 2,
     Critical = 3,
-}
-
-impl Default for TaskPriority {
-    fn default() -> Self {
-        Self::Normal
-    }
 }
 
 /// Target execution backend hint or policy.
