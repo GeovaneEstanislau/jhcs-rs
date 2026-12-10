@@ -1,8 +1,8 @@
 # 🛡️ JHCS — Auditoria de Segurança em Tempo de Execução SIMD & FPU
 
-> **Componente:** `jhcs-backend-simd`  
-> **Escopo:** Detecção de Instruções, Preservação de Registradores, Alinhamento e Integridade Numérica  
-> **Classificação:** **PARTIAL (Aprovado no Host; SSE2 Aprovado no Jinn; AVX2 Bloqueado no Jinn)**
+> **Componente:** `jhcs-backend-simd`
+> **Escopo:** Detecção de instruções, preservação de registradores e limites de execução
+> **Classificação:** **PARCIAL (dispatch host verificado; SIMD no alvo `unknown-none` desabilitado; AVX2 bloqueado no Jinn)**
 
 ---
 
@@ -16,28 +16,28 @@ O `jhcs-backend-simd` implementa dois caminhos de detecção na função `detect
 - **Comportamento:** O runtime da biblioteca padrão do Rust verifica não apenas as folhas CPUID `0x01` e `0x07`, mas também executa `_xgetbv(0)` para garantir que o sistema operacional tenha ativado o suporte a estados estendidos no registrador `XCR0`.
 - **Status no Host:** **PASS (100% Seguro)**.
 
-### 1.2. Modo `no_std` (Bare-Metal / Jinn OS)
-- O código em `crates/jhcs-backend-simd/src/ops.rs` (linhas 19–34) executa:
+### 1.2. Modo `no_std`
+- Em alvos x86_64 que permitem as funções SIMD, `crates/jhcs-backend-simd/src/ops.rs`:
   ```rust
   let res = core::arch::x86_64::__cpuid(1);
-  let has_fma = (res.ecx & (1 << 12)) != 0;
   let has_osxsave = (res.ecx & (1 << 27)) != 0;
   let has_avx = (res.ecx & (1 << 28)) != 0;
   if has_osxsave && has_avx {
+      let xcr0 = unsafe { core::arch::x86_64::_xgetbv(0) };
+      if xcr0 & 0x7 != 0x7 {
+          return (false, false);
+      }
       let res7 = core::arch::x86_64::__cpuid_count(7, 0);
       let has_avx2 = (res7.ebx & (1 << 5)) != 0;
+      let has_fma = (res.ecx & (1 << 12)) != 0;
       (has_avx2, has_fma)
   } else {
       (false, false)
   }
   ```
-- **Vulnerabilidade Identificada:** O código checa `OSXSAVE` (`CR4.OSXSAVE = 1`), mas **NÃO executa a instrução `XGETBV`** para ler `XCR0`. 
-- **Risco:** Se o processador suportar AVX2 e o kernel tiver ativado `CR4.OSXSAVE`, mas o kernel tiver habilitado apenas o estado SSE (`XCR0 = 0x03`) sem habilitar o bit AVX (`XCR0[2] = 1`), a execução de qualquer mnemônico AVX (`_mm256_*`) disparará a interrupção de hardware `#UD` (Invalid Opcode), travando a aplicação em Ring 3.
-- **Ação Corretiva Necessária:** Incluir a validação explícita de `_xgetbv(0)`:
-  ```rust
-  let xcr0 = core::arch::x86_64::_xgetbv(0);
-  let avx_enabled = (xcr0 & 0x06) == 0x06; // Bits 1 (SSE) e 2 (AVX) devem ser 1
-  ```
+- A implementação atual verifica `OSXSAVE` e `AVX`, executa `XGETBV(0)` e exige `XCR0 & 0x7 == 0x7` antes de aceitar AVX2/FMA. A afirmação anterior desta auditoria de que `XGETBV` faltava estava desatualizada e incorreta.
+- O alvo Rust `x86_64-unknown-none` declara ABI `soft-float` e desabilita SSE/AVX. O compilador atual reporta a incompatibilidade de `target_feature` nesse alvo (Rust issue [#117938](https://github.com/rust-lang/rust/issues/117938)). Por isso, o crate usa fallback escalar nesse alvo; a detecção de CPU continua disponível, mas não é tratada como autorização para executar kernels que o alvo não compila.
+- Em builds hosted, o dispatch SIMD continua condicionado à detecção em runtime. A feature `force-scalar` permite testar os mesmos entry points pelo fallback escalar.
 
 ---
 
@@ -52,7 +52,7 @@ pub unsafe fn fxsave64(state: *mut FpuState) {
 }
 ```
 
-### Análise de Risco no Escalonador Preemptivo:
+### Análise de preservação de estado:
 1. O Jinn OS utiliza atualmente a instrução legada de 64 bits **`fxsave64` / `fxrstor64`** para salvar e restaurar o estado numérico das tarefas preemptadas.
 2. A especificação do Intel Software Developer's Manual (SDM Vol. 1, Seção 10.5.1) determina que `fxsave64` salva estritamente:
    - x87 FPU / MMX
@@ -62,9 +62,9 @@ pub unsafe fn fxsave64(state: *mut FpuState) {
    - Apenas os primeiros 128 bits de cada acumulador serão salvos na struct `Task`.
    - A metade superior de 128 bits será **silenciosamente corrompida**, produzindo anomalias numéricas catastróficas ou corrupção de memória.
 
-### Diretriz de Isolamento para o Jinn OS:
-- **SSE2 (128 bits):** **TOTALMENTE SEGURO (PASS).** Os registradores `XMM0..XMM15` são rigorosamente preservados por `fxsave64` em todas as trocas de contexto em `src/scheduler.rs`.
-- **AVX2 (256 bits):** **ESTRITAMENTE BLOQUEADO NO JINN (FAIL / BLOCKED)** até que a Etapa B do roadmap oficial do kernel implemente `XSAVE64`/`XRSTOR64` com buffer de 832+ bytes e ativação de `XCR0[2]`.
+- **SSE2 (128 bits):** O estado XMM cabe no formato `fxsave64`; isso não constitui, por si só, uma auditoria de segurança completa do escalonador. A integração atual de Ring 3 é limitada a SSE2.
+- **AVX2 (256 bits):** **BLOQUEADO NO JINN** até que o kernel implemente e valide XSAVE/XRSTOR, habilite o estado AVX em XCR0 e preserve os registradores YMM entre trocas de contexto (IMP-06).
+- O fallback escalar do crate no alvo `x86_64-unknown-none` decorre do ABI `soft-float` do target Rust. Ele não comprova nem substitui a configuração SSE2 usada pela integração Ring 3 do Jinn.
 
 ---
 
@@ -82,6 +82,7 @@ pub unsafe fn fxsave64(state: *mut FpuState) {
 
 | Recurso | Host (Win/Linux) | Jinn OS (Bare-Metal) | Decisão de Homologação |
 |---|:---:|:---:|---|
-| **SSE2 (128 bits)** | PASS | **PASS** | Homologado para produção e despacho imediato. |
-| **AVX2 (256 bits)** | **PASS** | **BLOCKED** | Homologado no Host; desativado no Jinn até suporte a `XSAVE`. |
-| **Detecção CPUID** | PASS | **PARTIAL** | Requer acréscimo de `_xgetbv(0)` para validação de `XCR0`. |
+| **SSE2 (128 bits)** | Dispatch host disponível | Usado em Ring 3 conforme integração atual | Não implica homologação de segurança; o estado XMM é coberto por FXSAVE. |
+| **AVX2/FMA (256 bits)** | CPUID, OSXSAVE e XCR0 verificados antes do dispatch | **BLOCKED** até IMP-06 | Não inferir suporte no Jinn a partir de host ou QEMU. |
+| **`x86_64-unknown-none`** | N/A | Fallback escalar no crate | Target soft-float não admite as funções `target_feature` SIMD atuais. |
+| **Detecção CPUID** | Usa macros Rust com `std` | Usa CPUID + XGETBV em `no_std` compatível | XGETBV só é executado após verificar OSXSAVE. |

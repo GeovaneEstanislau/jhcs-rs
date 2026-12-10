@@ -5,9 +5,18 @@ edition = "2021"
 authors = ["Jinn OS Core Team"]
 description = "Core abstraction layer for Jinn Heterogeneous Compute Service (JHCS)"
 license = "MIT OR Apache-2.0"
+rust-version = "1.84"
+repository = "https://github.com/GeovaneEstanislau/jhcs-rs"
+readme = "README.md"
+keywords = ["compute", "dag", "heterogeneous", "no-std"]
+categories = ["data-structures", "no-std"]
+publish = ["crates-io"]
 
 [features]
 default = ["std"]
 std = []
 
 [dependencies]
+
+[package.metadata.docs.rs]
+no-default-features = true

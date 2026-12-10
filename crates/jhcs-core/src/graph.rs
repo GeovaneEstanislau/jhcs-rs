@@ -133,7 +133,7 @@ impl ComputeGraph {
     /// All tasks within each batch are completely independent of one another
     /// and can be concurrently dispatched to different backends or cores.
     pub fn execution_batches(&self) -> Result<Vec<Vec<TaskId>>, ComputeError> {
-        let _ = self.validate()?;
+        self.validate()?;
         let mut completed: Vec<TaskId> = Vec::new();
         let mut batches: Vec<Vec<TaskId>> = Vec::new();
 

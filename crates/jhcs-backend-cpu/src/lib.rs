@@ -4,6 +4,16 @@
 //!
 //! Provides portable, pure scalar math implementations for all JHCS operations.
 //! Serves as the ground-truth numerical reference to validate SIMD and GPU results.
+//!
+//! # Example
+//!
+//! ```
+//! use jhcs_backend_cpu::vector_add_f32_scalar;
+//!
+//! let mut output = [0.0; 3];
+//! vector_add_f32_scalar(&[1.0, 2.0, 3.0], &[4.0, 5.0, 6.0], &mut output).unwrap();
+//! assert_eq!(output, [5.0, 7.0, 9.0]);
+//! ```
 
 extern crate alloc;
 
@@ -73,6 +83,7 @@ impl CpuBackend {
     }
 
     /// Executes matrix multiplication C = A * B.
+    #[allow(clippy::too_many_arguments)]
     pub fn execute_matmul(
         &self,
         task_id: TaskId,
@@ -90,6 +101,7 @@ impl CpuBackend {
     }
 
     /// Executes tiled / blocked matrix multiplication.
+    #[allow(clippy::too_many_arguments)]
     pub fn execute_matmul_blocked(
         &self,
         task_id: TaskId,
