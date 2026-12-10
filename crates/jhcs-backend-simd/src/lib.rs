@@ -1,10 +1,17 @@
 #![cfg_attr(not(feature = "std"), no_std)]
-#![allow(x86_softfloat_sse)]
 
 //! # JHCS Backend SIMD — Vectorized CPU Backend
 //!
 //! Provides optimized vector SIMD math kernels with dynamic CPUID detection
 //! and guaranteed fallback to scalar execution.
+//!
+//! # Example
+//!
+//! ```
+//! use jhcs_backend_simd::reduce_sum_f32;
+//!
+//! assert_eq!(reduce_sum_f32(&[1.0, 2.0, 3.0]), 6.0);
+//! ```
 
 extern crate alloc;
 
@@ -30,22 +37,38 @@ use jhcs_core::task::{ComputeResult, TaskId};
 pub struct SimdBackend {
     capabilities: ComputeCapabilities,
     descriptor: BackendDescriptor,
-    has_avx: bool,
+    has_avx2: bool,
     has_sse: bool,
 }
 
 impl SimdBackend {
     pub fn new() -> Self {
-        #[cfg(all(target_arch = "x86_64", feature = "std"))]
+        #[cfg(all(
+            target_arch = "x86_64",
+            feature = "std",
+            not(target_os = "none"),
+            not(feature = "force-scalar")
+        ))]
         let (has_avx, has_sse) = (
-            is_x86_feature_detected!("avx"),
+            is_x86_feature_detected!("avx2"),
             is_x86_feature_detected!("sse2"),
         );
 
-        #[cfg(all(target_arch = "x86_64", not(feature = "std")))]
+        #[cfg(all(
+            target_arch = "x86_64",
+            not(feature = "std"),
+            not(target_os = "none"),
+            not(feature = "force-scalar")
+        ))]
         let (has_avx, has_sse) = (ops::detect_avx2_fma().0, true);
 
-        #[cfg(not(target_arch = "x86_64"))]
+        // The x86_64-unknown-none target uses a soft-float ABI that is incompatible
+        // with target_feature SIMD functions; force-scalar also disables dispatch.
+        #[cfg(any(
+            not(target_arch = "x86_64"),
+            target_os = "none",
+            feature = "force-scalar"
+        ))]
         let (has_avx, has_sse) = (false, false);
 
         let max_parallelism = if has_avx {
@@ -83,10 +106,10 @@ impl SimdBackend {
                 } else {
                     "JHCS CPU SIMD (Scalar Fallback)".to_string()
                 },
-                is_available: true,
+                is_available: has_avx || has_sse,
                 memory_capacity_bytes: usize::MAX,
             },
-            has_avx,
+            has_avx2: has_avx,
             has_sse,
         }
     }
@@ -99,14 +122,21 @@ impl SimdBackend {
         &self.descriptor
     }
 
+    /// Returns whether the AVX2 path is available; retained for API compatibility.
     pub fn has_avx(&self) -> bool {
-        self.has_avx
+        self.has_avx2
+    }
+
+    /// Returns whether an AVX2 execution path is available on this target.
+    pub fn has_avx2(&self) -> bool {
+        self.has_avx2
     }
 
     pub fn has_sse(&self) -> bool {
         self.has_sse
     }
 
+    #[allow(clippy::too_many_arguments)]
     pub fn execute_matmul(
         &self,
         task_id: TaskId,
@@ -136,6 +166,7 @@ impl SimdBackend {
         }
     }
 
+    #[allow(clippy::too_many_arguments)]
     pub fn execute_conv2d(
         &self,
         task_id: TaskId,
@@ -170,7 +201,7 @@ impl ComputeBackendContract for SimdBackend {
     }
 
     fn is_available(&self) -> bool {
-        self.has_sse || self.has_avx
+        self.has_sse || self.has_avx2
     }
 
     fn capabilities(&self) -> &ComputeCapabilities {
@@ -199,11 +230,11 @@ mod tests {
         let mut a = alloc::vec![0.0f32; m * k];
         let mut b = alloc::vec![0.0f32; k * n];
 
-        for i in 0..a.len() {
-            a[i] = ((i * 17 + 3) % 100) as f32 * 0.05;
+        for (i, value) in a.iter_mut().enumerate() {
+            *value = ((i * 17 + 3) % 100) as f32 * 0.05;
         }
-        for i in 0..b.len() {
-            b[i] = ((i * 31 + 7) % 100) as f32 * 0.05;
+        for (i, value) in b.iter_mut().enumerate() {
+            *value = ((i * 31 + 7) % 100) as f32 * 0.05;
         }
 
         let mut c_scalar = alloc::vec![0.0f32; m * n];
@@ -263,8 +294,8 @@ mod tests {
         let sizes = [0, 1, 7, 8, 15, 31, 32, 64, 127, 256, 1024, 65536];
         for &sz in &sizes {
             let mut data = alloc::vec![0.0f32; sz];
-            for i in 0..sz {
-                data[i] = ((i * 13 + 5) % 100) as f32 * 0.02 - 1.0;
+            for (i, value) in data.iter_mut().enumerate() {
+                *value = ((i * 13 + 5) % 100) as f32 * 0.02 - 1.0;
             }
 
             let sum_scalar = reduce_sum_f32_scalar(&data);
@@ -296,8 +327,8 @@ mod tests {
             let out_w = in_w - k_w + 1;
 
             let mut input = alloc::vec![0.0f32; in_h * in_w];
-            for i in 0..input.len() {
-                input[i] = (i % 20) as f32 * 0.1;
+            for (i, value) in input.iter_mut().enumerate() {
+                *value = (i % 20) as f32 * 0.1;
             }
 
             let kernel = [
@@ -342,13 +373,13 @@ mod tests {
             let out_w = in_w - k_w + 1;
 
             let mut input = alloc::vec![0.0f32; in_h * in_w];
-            for i in 0..input.len() {
-                input[i] = ((i * 7 + 11) % 50) as f32 * 0.05;
+            for (i, value) in input.iter_mut().enumerate() {
+                *value = ((i * 7 + 11) % 50) as f32 * 0.05;
             }
 
             let mut kernel = [0.0f32; 25];
-            for i in 0..25 {
-                kernel[i] = ((i * 3 + 1) % 10) as f32 * 0.01;
+            for (i, value) in kernel.iter_mut().enumerate() {
+                *value = ((i * 3 + 1) % 10) as f32 * 0.01;
             }
 
             let mut out_scalar = alloc::vec![0.0f32; out_h * out_w];
@@ -470,13 +501,18 @@ mod tests {
 
     #[test]
     fn test_instrumented_kernel_metrics_match_dispatched_work() {
+        let avx2_available = cfg!(all(
+            target_arch = "x86_64",
+            not(target_os = "none"),
+            not(feature = "force-scalar")
+        )) && ops::detect_avx2_fma().0;
         let reduction_input = [1.0_f32; 64];
         let (sum, reduction_metrics) = reduce_sum_f32_instrumented(&reduction_input);
         assert_eq!(sum, 64.0);
         assert_eq!(reduction_metrics.items, reduction_input.len());
         assert_eq!(
             reduction_metrics.backend,
-            if ops::detect_avx2_fma().0 {
+            if avx2_available {
                 DispatchBackend::Avx2
             } else {
                 DispatchBackend::Scalar
@@ -492,7 +528,7 @@ mod tests {
         assert_eq!(conv_metrics.items, conv_output.len());
         assert_eq!(
             conv_metrics.backend,
-            if ops::detect_avx2_fma() == (true, true) {
+            if avx2_available && ops::detect_avx2_fma().1 {
                 DispatchBackend::Avx2
             } else {
                 DispatchBackend::Scalar
@@ -507,7 +543,7 @@ mod tests {
         assert_eq!(rgba_metrics.items, 32);
         assert_eq!(
             rgba_metrics.backend,
-            if ops::detect_avx2_fma().0 {
+            if avx2_available && cfg!(target_feature = "sse2") {
                 DispatchBackend::Avx2
             } else {
                 DispatchBackend::Scalar
@@ -516,5 +552,36 @@ mod tests {
         assert!(reduction_metrics.elapsed_cycles.is_some());
         assert!(conv_metrics.elapsed_cycles.is_some());
         assert!(rgba_metrics.elapsed_cycles.is_some());
+    }
+
+    #[cfg(feature = "force-scalar")]
+    #[test]
+    fn test_force_scalar_feature_disables_simd_dispatch() {
+        let backend = SimdBackend::new();
+        assert!(!backend.has_avx());
+        assert!(!backend.has_avx2());
+        assert!(!backend.has_sse());
+        assert!(!backend.is_available());
+        assert!(!backend.descriptor().is_available);
+    }
+
+    #[cfg(feature = "force-scalar")]
+    #[test]
+    fn test_instrumented_metrics_report_scalar_when_forced() {
+        let input = [1.0_f32; 64];
+        let (_, reduction) = reduce_sum_f32_instrumented(&input);
+        assert_eq!(reduction.backend, DispatchBackend::Scalar);
+
+        let input = [1.0_f32; 12 * 12];
+        let kernel = [1.0_f32; 3 * 3];
+        let mut output = [0.0_f32; 10 * 10];
+        let convolution = conv2d_f32_instrumented(&input, 12, 12, &kernel, 3, 3, &mut output);
+        assert_eq!(convolution.backend, DispatchBackend::Scalar);
+
+        let destination = [0_u8; 128];
+        let source = [0_u8; 128];
+        let mut output = [0_u8; 128];
+        let rgba = rgba_blend_over_u8_instrumented(&destination, &source, &mut output).unwrap();
+        assert_eq!(rgba.backend, DispatchBackend::Scalar);
     }
 }

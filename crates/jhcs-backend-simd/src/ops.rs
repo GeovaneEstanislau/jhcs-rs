@@ -3,7 +3,7 @@
 
 extern crate alloc;
 
-#[cfg(target_arch = "x86_64")]
+#[cfg(all(target_arch = "x86_64", not(target_os = "none")))]
 use core::arch::x86_64::*;
 use jhcs_core::error::ComputeError;
 
@@ -61,7 +61,14 @@ pub fn detect_avx2_fma() -> (bool, bool) {
     }
     #[cfg(all(target_arch = "x86_64", not(feature = "std")))]
     {
-        let res = core::arch::x86_64::__cpuid(1);
+        // SAFETY: CPUID está disponível em x86_64 e a folha 0 é uma folha básica válida.
+        let max_leaf = unsafe { core::arch::x86_64::__cpuid(0).eax };
+        if max_leaf < 1 {
+            return (false, false);
+        }
+
+        // SAFETY: CPUID está disponível em x86_64 e a folha 1 está dentro de `max_leaf`.
+        let res = unsafe { core::arch::x86_64::__cpuid(1) };
         let has_osxsave = (res.ecx & (1 << 27)) != 0;
         let has_avx = (res.ecx & (1 << 28)) != 0;
         if has_osxsave && has_avx {
@@ -70,7 +77,11 @@ pub fn detect_avx2_fma() -> (bool, bool) {
             if xcr0 & 0x7 != 0x7 {
                 return (false, false);
             }
-            let res7 = core::arch::x86_64::__cpuid_count(7, 0);
+            if max_leaf < 7 {
+                return (false, false);
+            }
+            // SAFETY: A folha 7 de CPUID é suportada conforme indicado por `max_leaf`.
+            let res7 = unsafe { core::arch::x86_64::__cpuid_count(7, 0) };
             let has_avx2 = (res7.ebx & (1 << 5)) != 0;
             let has_fma = (res.ecx & (1 << 12)) != 0;
             (has_avx2, has_fma)
@@ -93,11 +104,15 @@ pub fn reduce_sum_f32(input: &[f32]) -> f32 {
         return 0.0;
     }
 
-    #[cfg(target_arch = "x86_64")]
+    #[cfg(all(
+        target_arch = "x86_64",
+        not(target_os = "none"),
+        not(feature = "force-scalar")
+    ))]
     {
         let (has_avx2, _) = detect_avx2_fma();
         if has_avx2 && input.len() >= 32 {
-            // SAFETY: `input` é um slice válido e todos os acessos são estritamente delimitados por `len`.
+            // SAFETY: AVX2 é detectado em runtime e todos os acessos respeitam `input.len()`.
             unsafe {
                 return reduce_sum_f32_avx2(input);
             }
@@ -111,7 +126,13 @@ pub fn reduce_sum_f32_instrumented(input: &[f32]) -> (f32, DispatchMetrics) {
     let start = read_tsc();
     let result = reduce_sum_f32(input);
     let end = read_tsc();
-    let backend = if input.len() >= 32 && detect_avx2_fma().0 {
+    let backend = if cfg!(all(
+        target_arch = "x86_64",
+        not(target_os = "none"),
+        not(feature = "force-scalar")
+    )) && input.len() >= 32
+        && detect_avx2_fma().0
+    {
         DispatchBackend::Avx2
     } else {
         DispatchBackend::Scalar
@@ -147,7 +168,11 @@ pub fn layer_norm_f32(
 ) -> Result<(), ComputeError> {
     validate_layer_norm(input, output, row_length, epsilon)?;
 
-    #[cfg(target_arch = "x86_64")]
+    #[cfg(all(
+        target_arch = "x86_64",
+        not(target_os = "none"),
+        not(feature = "force-scalar")
+    ))]
     {
         let (has_avx2, has_fma) = detect_avx2_fma();
         if has_avx2 && has_fma && row_length >= 8 {
@@ -229,8 +254,12 @@ fn sqrt_f32(value: f32) -> f32 {
 
 /// # Safety
 /// Requires AVX2 and FMA support and validated slices containing whole rows.
-#[cfg(target_arch = "x86_64")]
-#[target_feature(enable = "avx2", enable = "fma")]
+#[cfg(all(
+    target_arch = "x86_64",
+    not(target_os = "none"),
+    not(feature = "force-scalar")
+))]
+#[target_feature(enable = "avx2,fma")]
 unsafe fn layer_norm_f32_avx2_fma(
     input: &[f32],
     output: &mut [f32],
@@ -303,7 +332,12 @@ pub fn rgba_blend_over_u8(
 ) -> Result<(), ComputeError> {
     validate_rgba_lengths(destination, source, output)?;
 
-    #[cfg(all(target_arch = "x86_64", target_feature = "sse2"))]
+    #[cfg(all(
+        target_arch = "x86_64",
+        not(target_os = "none"),
+        target_feature = "sse2",
+        not(feature = "force-scalar")
+    ))]
     {
         if detect_avx2_fma().0 && source.len() >= 8 * 4 {
             // SAFETY: AVX2 support is detected, all buffers have equal lengths,
@@ -327,13 +361,23 @@ pub fn rgba_blend_over_u8_instrumented(
     let start = read_tsc();
     rgba_blend_over_u8(destination, source, output)?;
     let end = read_tsc();
-    #[cfg(all(target_arch = "x86_64", target_feature = "sse2"))]
+    #[cfg(all(
+        target_arch = "x86_64",
+        target_feature = "sse2",
+        not(target_os = "none"),
+        not(feature = "force-scalar")
+    ))]
     let backend = if source.len() >= 8 * 4 && detect_avx2_fma().0 {
         DispatchBackend::Avx2
     } else {
         DispatchBackend::Scalar
     };
-    #[cfg(not(all(target_arch = "x86_64", target_feature = "sse2")))]
+    #[cfg(not(all(
+        target_arch = "x86_64",
+        target_feature = "sse2",
+        not(target_os = "none"),
+        not(feature = "force-scalar")
+    )))]
     let backend = DispatchBackend::Scalar;
     Ok(DispatchMetrics {
         backend,
@@ -410,7 +454,12 @@ fn blend_rgba_pixel(destination: &[u8], source: &[u8], output: &mut [u8]) {
 
 /// # Safety
 /// Requires AVX2 support and equal-length RGBA buffers with lengths divisible by four.
-#[cfg(all(target_arch = "x86_64", target_feature = "sse2"))]
+#[cfg(all(
+    target_arch = "x86_64",
+    not(target_os = "none"),
+    target_feature = "sse2",
+    not(feature = "force-scalar")
+))]
 #[target_feature(enable = "avx2")]
 unsafe fn rgba_blend_over_u8_avx2(destination: &[u8], source: &[u8], output: &mut [u8]) {
     let pixel_count = source.len() / 4;
@@ -492,7 +541,7 @@ unsafe fn rgba_blend_over_u8_avx2(destination: &[u8], source: &[u8], output: &mu
 
 /// # Safety
 /// Requer suporte de CPU para instruções AVX2 (`target_feature = "avx2"`).
-#[cfg(target_arch = "x86_64")]
+#[cfg(all(target_arch = "x86_64", not(target_os = "none")))]
 #[target_feature(enable = "avx2")]
 pub unsafe fn reduce_sum_f32_avx2(input: &[f32]) -> f32 {
     let len = input.len();
@@ -570,11 +619,15 @@ pub fn conv2d_f32(
         "Buffer de saída insuficiente"
     );
 
-    #[cfg(target_arch = "x86_64")]
+    #[cfg(all(
+        target_arch = "x86_64",
+        not(target_os = "none"),
+        not(feature = "force-scalar")
+    ))]
     {
         let (has_avx2, has_fma) = detect_avx2_fma();
         if has_avx2 && has_fma && out_w >= 8 {
-            // SAFETY: Todos os limites de dimensões foram validados pelos asserts acima.
+            // SAFETY: AVX2/FMA é detectado em runtime e os asserts validaram os limites dos buffers.
             unsafe {
                 conv2d_f32_avx2_fma(input, in_w, kernel, k_h, k_w, output, out_h, out_w);
             }
@@ -585,6 +638,7 @@ pub fn conv2d_f32(
     conv2d_f32_scalar(input, in_w, kernel, k_h, k_w, output, out_h, out_w);
 }
 
+#[allow(clippy::too_many_arguments)]
 pub fn conv2d_f32_instrumented(
     input: &[f32],
     in_h: usize,
@@ -594,24 +648,25 @@ pub fn conv2d_f32_instrumented(
     k_w: usize,
     output: &mut [f32],
 ) -> DispatchMetrics {
+    assert!(in_h >= k_h && in_w >= k_w, "Kernel maior que a entrada");
     let out_h = in_h - k_h + 1;
     let out_w = in_w - k_w + 1;
     let start = read_tsc();
     conv2d_f32(input, in_h, in_w, kernel, k_h, k_w, output);
     let end = read_tsc();
-    #[cfg(target_arch = "x86_64")]
-    let backend = if out_w >= 8 {
-        let (has_avx2, has_fma) = detect_avx2_fma();
-        if has_avx2 && has_fma {
-            DispatchBackend::Avx2
-        } else {
-            DispatchBackend::Scalar
-        }
+    let (has_avx2, has_fma) = detect_avx2_fma();
+    let backend = if cfg!(all(
+        target_arch = "x86_64",
+        not(target_os = "none"),
+        not(feature = "force-scalar")
+    )) && out_w >= 8
+        && has_avx2
+        && has_fma
+    {
+        DispatchBackend::Avx2
     } else {
         DispatchBackend::Scalar
     };
-    #[cfg(not(target_arch = "x86_64"))]
-    let backend = DispatchBackend::Scalar;
     DispatchMetrics {
         backend,
         items: out_h * out_w,
@@ -619,6 +674,7 @@ pub fn conv2d_f32_instrumented(
     }
 }
 
+#[allow(clippy::too_many_arguments)]
 pub fn conv2d_f32_scalar(
     input: &[f32],
     in_w: usize,
@@ -646,8 +702,9 @@ pub fn conv2d_f32_scalar(
 
 /// # Safety
 /// Requer AVX2 + FMA e buffers dimensionados conforme validado em `conv2d_f32`.
-#[cfg(target_arch = "x86_64")]
-#[target_feature(enable = "avx2", enable = "fma")]
+#[cfg(all(target_arch = "x86_64", not(target_os = "none")))]
+#[target_feature(enable = "avx2,fma")]
+#[allow(clippy::too_many_arguments)]
 pub unsafe fn conv2d_f32_avx2_fma(
     input: &[f32],
     in_w: usize,
@@ -726,7 +783,7 @@ pub fn scale_image_rgba_simd(
 
     for y in 0..dst_h {
         let sy = (y as u32 * y_ratio) >> 16;
-        let y_diff = ((y as u32 * y_ratio) & 0xFFFF) as u32;
+        let y_diff = (y as u32 * y_ratio) & 0xFFFF;
         let y_diff_inv = 0x10000 - y_diff;
         let sy1 = (sy + 1).min(src_h as u32 - 1) as usize;
         let sy0 = sy as usize;
@@ -737,6 +794,8 @@ pub fn scale_image_rgba_simd(
 
         for x in 0..dst_w {
             #[cfg(target_arch = "x86_64")]
+            // SAFETY: As dimensões da origem foram validadas acima e esta guarda
+            // mantém o índice do prefetch dentro da linha atual.
             unsafe {
                 if x + 16 < dst_w {
                     let next_sx = ((x + 16) as u32 * x_ratio) >> 16;
@@ -748,7 +807,7 @@ pub fn scale_image_rgba_simd(
             }
 
             let sx = (x as u32 * x_ratio) >> 16;
-            let x_diff = ((x as u32 * x_ratio) & 0xFFFF) as u32;
+            let x_diff = (x as u32 * x_ratio) & 0xFFFF;
             let x_diff_inv = 0x10000 - x_diff;
             let sx1 = (sx + 1).min(src_w as u32 - 1) as usize;
             let sx0 = sx as usize;
@@ -760,10 +819,10 @@ pub fn scale_image_rgba_simd(
 
             let mut out_pixel = 0u32;
             for shift in [0, 8, 16, 24] {
-                let c00 = ((p00 >> shift) & 0xFF) as u32;
-                let c10 = ((p10 >> shift) & 0xFF) as u32;
-                let c01 = ((p01 >> shift) & 0xFF) as u32;
-                let c11 = ((p11 >> shift) & 0xFF) as u32;
+                let c00 = (p00 >> shift) & 0xFF;
+                let c10 = (p10 >> shift) & 0xFF;
+                let c01 = (p01 >> shift) & 0xFF;
+                let c11 = (p11 >> shift) & 0xFF;
 
                 let top = (c00 * x_diff_inv + c10 * x_diff) >> 16;
                 let bottom = (c01 * x_diff_inv + c11 * x_diff) >> 16;
@@ -782,6 +841,8 @@ pub fn alpha_blend_rgba_batch_simd(dst: &mut [u32], src: &[u32], len: usize) {
 
     while i < count {
         #[cfg(target_arch = "x86_64")]
+        // SAFETY: `count` é limitado pelos dois slices; a guarda mantém o endereço
+        // do prefetch dentro dos slices de origem e destino.
         unsafe {
             if i + 16 < count {
                 core::arch::x86_64::_mm_prefetch(
@@ -897,6 +958,8 @@ pub fn box_blur_rgba_simd(
 
         for x in 0..w {
             #[cfg(target_arch = "x86_64")]
+            // SAFETY: O buffer de origem foi validado como `w * h`; esta guarda mantém
+            // o endereço calculado do prefetch dentro da linha atual.
             unsafe {
                 if x + r + 16 < w {
                     core::arch::x86_64::_mm_prefetch(
@@ -954,6 +1017,8 @@ pub fn box_blur_rgba_simd(
 
         for y in 0..h {
             #[cfg(target_arch = "x86_64")]
+            // SAFETY: O buffer temporário foi validado como `w * h`; esta guarda mantém
+            // o endereço calculado do prefetch dentro do buffer.
             unsafe {
                 if y + r + 8 < h {
                     core::arch::x86_64::_mm_prefetch(

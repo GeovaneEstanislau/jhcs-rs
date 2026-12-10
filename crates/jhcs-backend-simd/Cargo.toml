@@ -3,15 +3,25 @@ name = "jhcs-backend-simd"
 version = "0.1.0"
 edition = "2021"
 authors = ["Jinn OS Core Team"]
-description = "Vectorized CPU SIMD backend for JHCS (x86 SSE/AVX with automatic scalar fallback)"
-license = "MIT OR Apache-2.0"
+description = "Runtime-dispatched x86 SIMD backend for JHCS with a scalar fallback"
+license = "Apache-2.0"
+rust-version = "1.84"
+repository = "https://github.com/GeovaneEstanislau/jhcs-rs"
+readme = "README.md"
+keywords = ["avx2", "compute", "fma", "no-std", "simd"]
+categories = ["algorithms", "hardware-support", "no-std"]
+publish = ["crates-io"]
 
 [features]
 default = ["std"]
 std = ["jhcs-core/std"]
+force-scalar = []
 
 [dependencies]
-jhcs-core = { path = "../jhcs-core", default-features = false }
+jhcs-core = { version = "0.1.0", path = "../jhcs-core", default-features = false }
 
 [dev-dependencies]
-jhcs-backend-cpu = { path = "../jhcs-backend-cpu", default-features = false }
+jhcs-backend-cpu = { version = "0.1.0", path = "../jhcs-backend-cpu", default-features = false }
+
+[package.metadata.docs.rs]
+no-default-features = true

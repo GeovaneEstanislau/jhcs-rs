@@ -5,7 +5,7 @@
 
 use jhcs_core::error::ComputeError;
 
-/// Element-wise vector multiplication: C[i] = A[i] * B[i]
+/// Element-wise vector multiplication: `C[i] = A[i] * B[i]`
 pub fn vector_mul_f32_scalar(a: &[f32], b: &[f32], c: &mut [f32]) -> Result<(), ComputeError> {
     if a.len() != b.len() || a.len() != c.len() {
         return Err(ComputeError::DimensionMismatch {
@@ -21,7 +21,7 @@ pub fn vector_mul_f32_scalar(a: &[f32], b: &[f32], c: &mut [f32]) -> Result<(), 
     Ok(())
 }
 
-/// Vector dot product (scalar inner product): sum(A[i] * B[i])
+/// Vector dot product (scalar inner product): `sum(A[i] * B[i])`
 pub fn dot_product_f32_scalar(a: &[f32], b: &[f32]) -> Result<f32, ComputeError> {
     if a.len() != b.len() {
         return Err(ComputeError::DimensionMismatch {
@@ -38,7 +38,7 @@ pub fn dot_product_f32_scalar(a: &[f32], b: &[f32]) -> Result<f32, ComputeError>
     Ok(sum)
 }
 
-/// Scalar multiplication / scaling: C[i] = A[i] * factor
+/// Scalar multiplication / scaling: `C[i] = A[i] * factor`
 pub fn scale_f32_scalar(a: &[f32], factor: f32, c: &mut [f32]) -> Result<(), ComputeError> {
     if a.len() != c.len() {
         return Err(ComputeError::DimensionMismatch {
@@ -54,7 +54,7 @@ pub fn scale_f32_scalar(a: &[f32], factor: f32, c: &mut [f32]) -> Result<(), Com
     Ok(())
 }
 
-/// Element-wise clamping: C[i] = min(max(A[i], min_val), max_val)
+/// Element-wise clamping: `C[i] = min(max(A[i], min_val), max_val)`
 pub fn clamp_f32_scalar(
     a: &[f32],
     min_val: f32,
@@ -126,7 +126,7 @@ pub fn reduce_min_max_f32_scalar(a: &[f32]) -> Result<(f32, f32), ComputeError> 
     Ok((min, max))
 }
 
-/// In-place vector addition: A[i] += B[i]
+/// In-place vector addition: `A[i] += B[i]`
 pub fn in_place_vector_add_f32(a: &mut [f32], b: &[f32]) -> Result<(), ComputeError> {
     if a.len() != b.len() {
         return Err(ComputeError::DimensionMismatch {
@@ -142,14 +142,14 @@ pub fn in_place_vector_add_f32(a: &mut [f32], b: &[f32]) -> Result<(), ComputeEr
     Ok(())
 }
 
-/// In-place scaling: A[i] *= factor
+/// In-place scaling: `A[i] *= factor`
 pub fn in_place_scale_f32(a: &mut [f32], factor: f32) {
     for val in a.iter_mut() {
         *val *= factor;
     }
 }
 
-/// In-place ReLU: A[i] = max(0, A[i])
+/// In-place ReLU: `A[i] = max(0, A[i])`
 pub fn in_place_relu_f32(a: &mut [f32]) {
     for val in a.iter_mut() {
         if *val < 0.0 {

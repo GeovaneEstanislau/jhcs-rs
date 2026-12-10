@@ -43,6 +43,9 @@ jobs:
         # jhcs-backend-wgpu skips GPU execution gracefully when no adapter is found.
         run: cargo test --workspace --exclude jhcs-platform-jinn
 
+      - name: Test SIMD scalar fallback
+        run: cargo test -p jhcs-backend-simd --features force-scalar
+
   check-nostd:
     name: Bare-Metal no_std Checks (Linux)
     runs-on: ubuntu-latest
